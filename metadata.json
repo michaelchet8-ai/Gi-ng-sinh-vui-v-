@@ -1,0 +1,6 @@
+{
+  "name": "Gửi Quỳnh Ngô — Giáng Sinh An Lành",
+  "description": "Một tấm thiệp Giáng Sinh hoạt hình dài 30 giây lấy cảm hứng từ Sky: Children of the Light, dành tặng người bạn Việt Nam Quỳnh Ngô.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
