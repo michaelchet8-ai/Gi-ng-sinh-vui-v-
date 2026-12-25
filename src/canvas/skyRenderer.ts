@@ -1,7 +1,11 @@
 /**
- * High-DPI painterly 2D Canvas animation engine inspired by Sky: Children of the Light.
- * Renders a seamless 30.0-second cinematic Christmas story for Quỳnh Ngô, followed by
- * a tranquil living winter loop after t >= 30.0s.
+ * High-DPI painterly 2D Canvas short-film engine inspired by Sky: Children of the Light.
+ * Renders a 30.0-second cinematic Christmas story for Quỳnh Ngô featuring:
+ *  - Dynamic virtual camera (push-in, wide flight pull-back, subtle dolly-out)
+ *  - Character acting (snow dusting that melts, greeting bow, landing puff, cozy sit)
+ *  - Organic match-cut transitions (butterfly sweep & ascent trail into the star tree)
+ *  - Volumetric god rays, aurora rim bounce, and foreground out-of-focus lens bokeh
+ *  - Distant Sky light mantas, friendship wing halo, and Vietnamese đèn ông sao lanterns
  */
 
 import {CANDLE_IGNITE_TIME, FILM_DURATION} from '../data/storyContent';
@@ -26,6 +30,16 @@ interface Snowflake {
   depth: number;
 }
 
+interface BokehOrb {
+  x: number;
+  y: number;
+  radius: number;
+  speedY: number;
+  speedX: number;
+  phase: number;
+  alpha: number;
+}
+
 interface Lantern {
   x: number;
   y: number;
@@ -35,6 +49,15 @@ interface Lantern {
   hue: 'amber' | 'peach' | 'cream';
   delay: number;
   hasTassel: boolean;
+  kind: 'cylinder' | 'star';
+}
+
+interface LightManta {
+  xStart: number;
+  yRatio: number;
+  scale: number;
+  speed: number;
+  phase: number;
 }
 
 interface Spark {
@@ -56,6 +79,15 @@ interface Butterfly {
   phase: number;
 }
 
+interface TransitionButterfly {
+  yRatio: number;
+  speed: number;
+  scale: number;
+  delay: number;
+  waveAmp: number;
+  phase: number;
+}
+
 interface CloudLobe {
   xRatio: number;
   yOffset: number;
@@ -71,7 +103,6 @@ interface FloatingShard {
   speed: number;
 }
 
-// Deterministic pseudo-random generator for stable poetic compositions
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -306,9 +337,12 @@ const FRIEND_STYLE: SkyChildStyle = {
 export class SkySceneRenderer {
   private stars: Star[] = [];
   private snowflakes: Snowflake[] = [];
+  private bokehOrbs: BokehOrb[] = [];
   private lanterns: Lantern[] = [];
+  private mantas: LightManta[] = [];
   private sparks: Spark[] = [];
   private butterflies: Butterfly[] = [];
+  private transButterflies: TransitionButterfly[] = [];
   private cloudBack: CloudLobe[] = [];
   private cloudMid: CloudLobe[] = [];
   private cloudFront: CloudLobe[] = [];
@@ -349,21 +383,43 @@ export class SkySceneRenderer {
       });
     }
 
-    // 26 Vietnamese-inspired glowing paper lanterns
+    // 14 large out-of-focus foreground lens bokeh orbs
+    for (let i = 0; i < 14; i++) {
+      this.bokehOrbs.push({
+        x: rand(),
+        y: rand(),
+        radius: 14 + rand() * 26,
+        speedY: 0.012 + rand() * 0.016,
+        speedX: 0.004 + rand() * 0.008,
+        phase: rand() * Math.PI * 2,
+        alpha: 0.045 + rand() * 0.065,
+      });
+    }
+
+    // 26 Vietnamese-inspired glowing paper lanterns including 4 traditional star lanterns (đèn ông sao)
     const hues: Lantern['hue'][] = ['amber', 'peach', 'cream'];
     for (let i = 0; i < 26; i++) {
       const scale = 0.58 + rand() * 0.82;
+      const isStar = i === 3 || i === 9 || i === 16 || i === 22;
       this.lanterns.push({
         x: 0.06 + rand() * 0.88,
-        y: 0.12 + rand() * 0.82,
-        scale,
-        speedY: 0.024 + rand() * 0.03,
+        y: 0.14 + rand() * 0.8,
+        scale: isStar ? Math.max(0.95, scale) : scale,
+        speedY: 0.023 + rand() * 0.028,
         phase: rand() * Math.PI * 2,
         hue: hues[Math.floor(rand() * hues.length)],
         delay: rand() * 3.8,
-        hasTassel: scale > 0.92,
+        hasTassel: scale > 0.9 || isStar,
+        kind: isStar ? 'star' : 'cylinder',
       });
     }
+
+    // 3 distant iconic Sky light mantas soaring softly across the cloud sea
+    this.mantas = [
+      {xStart: -0.1, yRatio: 0.36, scale: 0.82, speed: 0.11, phase: 0.2},
+      {xStart: -0.28, yRatio: 0.44, scale: 0.62, speed: 0.095, phase: 1.9},
+      {xStart: 0.15, yRatio: 0.29, scale: 0.48, speed: 0.08, phase: 3.7},
+    ];
 
     // 96 candle-ignition sparks
     const sparkPalette = ['#fff8e4', '#ffd889', '#ffba7d', '#ff9f84', '#ffe9b8'];
@@ -379,7 +435,7 @@ export class SkySceneRenderer {
       });
     }
 
-    // 16 golden Sky light butterflies
+    // 16 golden Sky light butterflies orbiting the ignition
     for (let i = 0; i < 16; i++) {
       this.butterflies.push({
         orbitAngle: rand() * Math.PI * 2,
@@ -392,7 +448,18 @@ export class SkySceneRenderer {
       });
     }
 
-    // Floating tiny stone shard islets around the shrine
+    // 18 foreground match-cut transition butterflies sweeping left→right at t=11.0–12.3s
+    for (let i = 0; i < 18; i++) {
+      this.transButterflies.push({
+        yRatio: 0.12 + rand() * 0.74,
+        speed: 0.9 + rand() * 0.45,
+        scale: 0.8 + rand() * 1.25,
+        delay: rand() * 0.48,
+        waveAmp: 14 + rand() * 22,
+        phase: rand() * Math.PI * 2,
+      });
+    }
+
     this.shards = [
       {xOffset: -0.58, yOffset: 36, size: 22, phase: 0.4, speed: 1.25},
       {xOffset: -0.45, yOffset: 98, size: 13, phase: 1.8, speed: 1.0},
@@ -400,7 +467,6 @@ export class SkySceneRenderer {
       {xOffset: 0.44, yOffset: 108, size: 15, phase: 4.1, speed: 0.9},
     ];
 
-    // Multi-layer painterly cloud billows
     for (let i = 0; i < 14; i++) {
       this.cloudBack.push({
         xRatio: i / 12 - 0.08 + (rand() - 0.5) * 0.06,
@@ -461,6 +527,38 @@ export class SkySceneRenderer {
     this.grainCanvas = c;
   }
 
+  private computeCamera(
+    t: number,
+    width: number,
+    height: number
+  ): {zoom: number; panX: number; panY: number} {
+    // Gentle push-in as the friend descends and candles kiss
+    const pushIn = smoothRange(t, 2.2, 5.75);
+    const burstRecoil = smoothRange(t, 5.8, 6.9);
+    const flightWide = smoothRange(t, 11.2, 12.8) * (1 - smoothRange(t, 17.5, 19.2));
+    const treePull = smoothRange(t, 18.2, 24.4);
+    const finaleSettle = smoothRange(t, 24.4, 29.8);
+
+    let zoom = 1.0;
+    zoom += pushIn * 0.13;
+    zoom -= burstRecoil * 0.07;
+    zoom -= flightWide * 0.06;
+    zoom += treePull * 0.04;
+    zoom -= finaleSettle * 0.05;
+
+    // Subtle pan chasing the candles & flying duo
+    const flightU = clamp((t - 11.6) / 6.8);
+    const panX =
+      flightWide * lerp(-width * 0.032, width * 0.032, easeInOutCubic(flightU));
+
+    // Push slightly downward toward the shrine when zoomed in, lift softly toward the tree
+    const panY =
+      (pushIn - flightWide * 0.6) * height * 0.035 -
+      smoothRange(t, 18.2, 23.0) * (1 - finaleSettle) * height * 0.015;
+
+    return {zoom: clamp(zoom, 0.94, 1.15), panX, panY};
+  }
+
   public render(
     ctx: CanvasRenderingContext2D,
     width: number,
@@ -479,13 +577,14 @@ export class SkySceneRenderer {
     const auroraReveal = smoothRange(t, 17.6, 20.6);
     const finaleFactor = smoothRange(t, 24.0, 26.2);
 
-    // Smoothly integrate horizontal wind & cloud scroll so nothing snaps backwards on landing
     this.windOffset += dt * (0.004 + flightFactor * 0.085);
     this.cloudOffset += dt * (0.0045 + flightFactor * 0.042);
 
+    const cam = this.computeCamera(t, width, height);
+
     ctx.save();
 
-    // 1. Sky gradient
+    // 1. Sky gradient (full viewport, never clipped by camera zoom)
     const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
     skyGrad.addColorStop(0, rgbStr(palette.zenith));
     skyGrad.addColorStop(0.55, rgbStr(palette.mid));
@@ -493,11 +592,10 @@ export class SkySceneRenderer {
     ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, width, height);
 
-    // Subtle warm horizon bloom during candle ignition and finale
     const horizonGlowAlpha =
       0.16 * isWarm +
       0.22 * smoothRange(t, 5.6, 6.2) * (1 - smoothRange(t, 6.6, 10.5)) +
-      0.12 * finaleFactor;
+      0.14 * finaleFactor;
     if (horizonGlowAlpha > 0.01) {
       const hg = ctx.createRadialGradient(
         width * 0.5,
@@ -514,11 +612,17 @@ export class SkySceneRenderer {
       ctx.fillRect(0, 0, width, height);
     }
 
-    // 2. Twinkling Starfield + subtle shooting stars
+    // --- Begin virtual camera world transform ---
+    ctx.save();
+    ctx.translate(width * 0.5 - cam.panX, height * 0.5 - cam.panY);
+    ctx.scale(cam.zoom, cam.zoom);
+    ctx.translate(-width * 0.5, -height * 0.5);
+
+    // 2. Twinkling Starfield & wish shooting stars
     this.drawStars(ctx, width, height, ambientTime, isWarm);
     this.drawShootingStars(ctx, width, height, t, ambientTime);
 
-    // 3. Soft Glowing Crescent Moon with delicate companion star
+    // 3. Soft Glowing Crescent Moon
     this.drawMoon(ctx, width, height, ambientTime, flightFactor, finaleFactor);
 
     // 4. Shimmering Aurora Ribbons (Acts IV & V)
@@ -531,24 +635,33 @@ export class SkySceneRenderer {
       this.drawDistanceArc(ctx, width, height, t, ambientTime, flightFactor);
     }
 
-    // 6. Floating Vietnamese-inspired Paper Lanterns (Act III + lingering calm ones)
+    // 6. Distant iconic Sky light mantas gliding across the cloud sea (Act III)
+    if (flightFactor > 0.01) {
+      this.drawLightMantas(ctx, width, height, t, ambientTime, flightFactor);
+    }
+
+    // 7. Floating Vietnamese-inspired paper lanterns & đèn ông sao star lanterns
     const lanternVisibility =
       smoothRange(t, 11.4, 13.0) * (1 - smoothRange(t, 20.5, 24.5) * 0.6);
     if (lanternVisibility > 0.01) {
       this.drawLanterns(ctx, width, height, t, ambientTime, lanternVisibility);
     }
 
-    // 7. Distant Misty Alpine Horizon for cinematic depth
-    this.drawDistantMountains(ctx, width, height, palette, flightFactor, finaleFactor);
+    // 8. Distant Misty Alpine Horizon tinted subtly by aurora glow in Acts IV-V
+    this.drawDistantMountains(ctx, width, height, palette, flightFactor, finaleFactor, auroraReveal, ambientTime);
 
-    // 8. Constellation Christmas Tree (Acts IV & V)
+    // 9. Constellation Christmas Tree + volumetric crown god rays (Acts IV & V)
     if (treeReveal > 0.01) {
       this.drawConstellationTree(ctx, width, height, t, ambientTime, treeReveal, finaleFactor);
     }
 
-    // 9. Back cloud layer (using continuous scroll offset — zero rewind snap!)
-    const cloudBaseY =
-      height * (0.79 - flightFactor * 0.06 + finaleFactor * 0.02);
+    // 10. Flight-to-Tree luminous match-cut ascent stream (17.5s - 19.6s)
+    if (t >= 17.5 && t <= 19.8) {
+      this.drawAscentBridge(ctx, width, height, t);
+    }
+
+    // 11. Back cloud layer
+    const cloudBaseY = height * (0.79 - flightFactor * 0.06 + finaleFactor * 0.02);
     this.drawCloudLayer(
       ctx,
       width,
@@ -561,33 +674,65 @@ export class SkySceneRenderer {
       0.72
     );
 
-    // 10. Act I–II Floating Shrine Island & Characters
-    const shrineVisibility = 1 - smoothRange(t, 11.6, 13.6);
+    // 12. Act I–II Floating Shrine Island, Arch God Rays, Friendship Wing Halo & Acting Characters
+    const shrineVisibility = 1 - smoothRange(t, 11.4, 12.9);
     const act1Scale = clamp(width / 1020, 0.78, 1.16);
     const hover = Math.sin(ambientTime * 0.9) * 5;
     const shrineTopY = height * 0.59 + hover;
     if (shrineVisibility > 0.01) {
-      const shrineDrop = smoothRange(t, 11.6, 13.6) * height * 0.42;
+      const shrineDrop = smoothRange(t, 11.4, 12.9) * height * 0.36;
       ctx.save();
       ctx.globalAlpha = shrineVisibility;
+
+      // Soft volumetric god rays fanning outward behind the stone archway when lit
+      const rayAlpha =
+        smoothRange(t, CANDLE_IGNITE_TIME, CANDLE_IGNITE_TIME + 1.2) *
+        (1 - smoothRange(t, 10.6, 12.0));
+      if (rayAlpha > 0.01) {
+        this.drawGodRays(
+          ctx,
+          width * 0.5,
+          shrineTopY + shrineDrop - 58 * act1Scale,
+          Math.min(width, height) * 0.42,
+          ambientTime,
+          rayAlpha * 0.26,
+          'rgba(255, 224, 162,'
+        );
+      }
+
+      // Iconic Sky winged friendship constellation halo blooming behind them
+      const haloAlpha =
+        smoothRange(t, CANDLE_IGNITE_TIME + 0.1, CANDLE_IGNITE_TIME + 1.0) *
+        (1 - smoothRange(t, 10.4, 11.8));
+      if (haloAlpha > 0.01) {
+        this.drawFriendshipHalo(
+          ctx,
+          width * 0.5,
+          shrineTopY + shrineDrop - 46 * act1Scale,
+          act1Scale,
+          ambientTime,
+          haloAlpha
+        );
+      }
+
       this.drawShrineIsland(ctx, width * 0.5, shrineTopY + shrineDrop, width, isWarm, ambientTime);
       this.drawAct1And2Characters(ctx, width * 0.5, shrineTopY + shrineDrop, width, t, ambientTime);
       ctx.restore();
     }
 
-    // 11. Candle Ignition Shockwave, Sparks & Butterflies — locked to exact flame-kiss pixel!
+    // 13. Candle Ignition Shockwave, Sparks & Butterflies — locked to exact flame-kiss pixel!
     if (t >= CANDLE_IGNITE_TIME - 0.05) {
       const igniteX = width * 0.5;
       const igniteY = shrineTopY - 52 * act1Scale;
       this.drawIgnitionBurst(ctx, igniteX, igniteY, width, height, t - CANDLE_IGNITE_TIME);
     }
 
-    // 12. Act III Soaring Hand-in-Hand Flight across the Cloud Sea
+    // 14. Act III Soaring Hand-in-Hand Flight across the Cloud Sea
     if (flightFactor > 0.01) {
       this.drawAct3Flight(ctx, width, height, t, ambientTime, flightFactor);
     }
 
-    // 13. Middle cloud layer
+    // 15. Middle cloud layer
     this.drawCloudLayer(
       ctx,
       width,
@@ -600,13 +745,13 @@ export class SkySceneRenderer {
       0.86
     );
 
-    // 14. Acts IV–V Snowy Ridge & Peaceful Cozy Seated Duo
+    // 16. Acts IV–V Snowy Ridge & Peaceful Cozy Duo (with gliding landing + snow puff!)
     const ridgeReveal = smoothRange(t, 18.8, 22.0);
     if (ridgeReveal > 0.01) {
       this.drawFinaleRidgeAndDuo(ctx, width, height, t, ambientTime, ridgeReveal, finaleFactor);
     }
 
-    // 15. Foreground drifting cloud wisps
+    // 17. Foreground drifting cloud wisps
     this.drawCloudLayer(
       ctx,
       width,
@@ -619,10 +764,18 @@ export class SkySceneRenderer {
       0.56 * (1 - finaleFactor * 0.35)
     );
 
-    // 15. Snowflakes / Golden Stardust
-    this.drawSnow(ctx, width, height, ambientTime, isWarm, flightFactor);
+    ctx.restore(); // --- End virtual camera world transform ---
 
-    // 16. Subtle warm golden flash right at candle ignition
+    // 18. Match-cut golden butterfly foreground sweep (bridges Shrine -> Flight at 11.0-12.5s)
+    if (t >= 10.9 && t <= 12.6) {
+      this.drawTransitionButterflies(ctx, width, height, t - 10.9);
+    }
+
+    // 19. Crisp Snowflakes / Golden Stardust + large soft out-of-focus foreground lens bokeh
+    this.drawSnow(ctx, width, height, ambientTime, isWarm, flightFactor);
+    this.drawForegroundBokeh(ctx, width, height, ambientTime, isWarm);
+
+    // 20. Subtle warm golden flash right at candle ignition
     const flashDelta = t - CANDLE_IGNITE_TIME;
     if (flashDelta >= -0.04 && flashDelta < 1.2) {
       const flashAlpha =
@@ -633,7 +786,7 @@ export class SkySceneRenderer {
       ctx.fillRect(0, 0, width, height);
     }
 
-    // 17. Cinematic soft vignette
+    // 21. Cinematic soft vignette
     const vig = ctx.createRadialGradient(
       width * 0.5,
       height * 0.44,
@@ -647,15 +800,15 @@ export class SkySceneRenderer {
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, width, height);
 
-    // 18. Measured bottom readability scrim
+    // 22. Measured bottom readability scrim
     const scrim = ctx.createLinearGradient(0, height * 0.62, 0, height);
     scrim.addColorStop(0, 'rgba(8, 12, 30, 0)');
     scrim.addColorStop(0.58, 'rgba(8, 12, 30, 0.36)');
-    scrim.addColorStop(1, 'rgba(7, 11, 28, 0.72)');
+    scrim.addColorStop(1, 'rgba(7, 11, 28, 0.74)');
     ctx.fillStyle = scrim;
     ctx.fillRect(0, height * 0.62, width, height * 0.38);
 
-    // 19. Subtle watercolor paper grain overlay
+    // 23. Subtle watercolor paper grain overlay
     if (this.grainCanvas) {
       const pat = ctx.createPattern(this.grainCanvas, 'repeat');
       if (pat) {
@@ -664,6 +817,244 @@ export class SkySceneRenderer {
       }
     }
 
+    ctx.restore();
+  }
+
+  private drawGodRays(
+    ctx: CanvasRenderingContext2D,
+    ox: number,
+    oy: number,
+    length: number,
+    ambientTime: number,
+    alpha: number,
+    rgbaPrefix: string
+  ): void {
+    ctx.save();
+    ctx.translate(ox, oy);
+    const rayCount = 8;
+    for (let i = 0; i < rayCount; i++) {
+      const angle = (i / rayCount) * Math.PI * 2 + ambientTime * 0.045;
+      const spread = 0.08 + (i % 2) * 0.045;
+      const len = length * (0.78 + Math.sin(ambientTime * 0.9 + i * 1.4) * 0.14);
+      const grad = ctx.createRadialGradient(0, 0, 6, 0, 0, len);
+      grad.addColorStop(0, `${rgbaPrefix} ${alpha})`);
+      grad.addColorStop(0.65, `${rgbaPrefix} ${alpha * 0.25})`);
+      grad.addColorStop(1, `${rgbaPrefix} 0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(angle - spread) * len, Math.sin(angle - spread) * len);
+      ctx.lineTo(Math.cos(angle + spread) * len, Math.sin(angle + spread) * len);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawFriendshipHalo(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    scale: number,
+    ambientTime: number,
+    alpha: number
+  ): void {
+    const r = 82 * scale;
+    const pulse = 0.95 + Math.sin(ambientTime * 2.2) * 0.05;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.globalAlpha = alpha * 0.68;
+
+    // Delicate concentric friendship constellation circle
+    ctx.strokeStyle = 'rgba(255, 228, 174, 0.52)';
+    ctx.lineWidth = 1.15;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * pulse, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.setLineDash([3, 6]);
+    ctx.strokeStyle = 'rgba(255, 238, 200, 0.34)';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.16 * pulse, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Symmetrical Sky stylized wings fanning gracefully behind both silhouettes
+    ctx.strokeStyle = 'rgba(255, 236, 188, 0.64)';
+    ctx.lineWidth = 1.5;
+    [-1, 1].forEach((dir) => {
+      for (let i = 0; i < 3; i++) {
+        const yOff = -10 * scale + i * 11 * scale;
+        const wSpan = (98 - i * 18) * scale * pulse;
+        ctx.beginPath();
+        ctx.moveTo(dir * 16 * scale, yOff);
+        ctx.quadraticCurveTo(dir * wSpan * 0.58, yOff - (22 - i * 5) * scale, dir * wSpan, yOff - (8 - i * 3) * scale);
+        ctx.stroke();
+      }
+    });
+
+    ctx.restore();
+  }
+
+  private drawLightMantas(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    t: number,
+    ambientTime: number,
+    flightFactor: number
+  ): void {
+    const p = clamp((t - 11.2) / 7.2);
+    ctx.save();
+    for (const m of this.mantas) {
+      const mx = (m.xStart + p * (1.28 + m.speed)) * width;
+      const my = (m.yRatio + Math.sin(ambientTime * 1.1 + m.phase) * 0.032) * height;
+      const s = m.scale * clamp(width / 1000, 0.68, 1.05) * 26;
+      const flap = Math.sin(ambientTime * 2.7 + m.phase) * 0.35;
+
+      ctx.save();
+      ctx.translate(mx, my);
+      ctx.globalAlpha = flightFactor * 0.52;
+
+      // Soft ambient manta glow
+      const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, s * 2.2);
+      glow.addColorStop(0, 'rgba(255, 240, 208, 0.38)');
+      glow.addColorStop(1, 'rgba(255, 240, 208, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, s * 2.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Flowing twin ribbon tails
+      ctx.strokeStyle = 'rgba(255, 244, 222, 0.72)';
+      ctx.lineWidth = Math.max(1.2, s * 0.08);
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.4, -s * 0.1);
+      ctx.quadraticCurveTo(-s * 1.2, Math.sin(ambientTime * 4 + m.phase) * s * 0.25, -s * 1.9, -s * 0.08);
+      ctx.moveTo(-s * 0.4, s * 0.1);
+      ctx.quadraticCurveTo(-s * 1.1, Math.cos(ambientTime * 4 + m.phase) * s * 0.2, -s * 1.75, s * 0.14);
+      ctx.stroke();
+
+      // Graceful gliding white-cream manta wings
+      ctx.fillStyle = 'rgba(255, 248, 234, 0.92)';
+      ctx.beginPath();
+      ctx.moveTo(s * 0.95, 0);
+      ctx.quadraticCurveTo(s * 0.2, -s * (0.88 + flap * 0.3), -s * 0.55, -s * 0.18);
+      ctx.lineTo(-s * 0.35, 0);
+      ctx.lineTo(-s * 0.55, s * 0.18);
+      ctx.quadraticCurveTo(s * 0.2, s * (0.88 - flap * 0.3), s * 0.95, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle glowing turquoise Sky manta wing spots
+      ctx.fillStyle = 'rgba(255, 206, 134, 0.85)';
+      ctx.beginPath();
+      ctx.arc(s * 0.28, 0, s * 0.12, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  private drawAscentBridge(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    t: number
+  ): void {
+    const u = clamp((t - 17.5) / 1.8);
+    const sx = width * 0.82;
+    const sy = height * 0.5;
+    const ex = width * 0.5;
+    const ey = height * 0.17;
+    const cx = width * 0.72;
+    const cy = height * 0.22;
+
+    const fade = Math.sin(clamp((t - 17.5) / 2.2) * Math.PI);
+    ctx.save();
+    ctx.globalAlpha = fade * 0.9;
+    ctx.strokeStyle = 'rgba(255, 230, 174, 0.65)';
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    const steps = 28;
+    const tail = Math.max(0, u - 0.5);
+    for (let i = 0; i <= steps; i++) {
+      const k = lerp(tail, u, i / steps);
+      const px = (1 - k) * (1 - k) * sx + 2 * (1 - k) * k * cx + k * k * ex;
+      const py = (1 - k) * (1 - k) * sy + 2 * (1 - k) * k * cy + k * k * ey;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+
+    const hx = (1 - u) * (1 - u) * sx + 2 * (1 - u) * u * cx + u * u * ex;
+    const hy = (1 - u) * (1 - u) * sy + 2 * (1 - u) * u * cy + u * u * ey;
+    this.drawEightPointStar(ctx, hx, hy, 8.5, '#fff6dd', 28);
+    ctx.restore();
+  }
+
+  private drawTransitionButterflies(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    dt: number
+  ): void {
+    ctx.save();
+    for (const b of this.transButterflies) {
+      const p = (dt - b.delay) / 1.15;
+      if (p <= 0 || p >= 1) continue;
+      const bx = lerp(-0.08, 1.12, easeInOutCubic(p)) * width;
+      const by = b.yRatio * height + Math.sin(p * 10 + b.phase) * b.waveAmp;
+      const flap = 0.25 + 0.75 * Math.abs(Math.sin(dt * 15 + b.phase));
+      const sz = 9 * b.scale;
+      const alpha = Math.sin(p * Math.PI) * 0.85;
+
+      const glow = ctx.createRadialGradient(bx, by, 1, bx, by, sz * 2.5);
+      glow.addColorStop(0, `rgba(255, 224, 158, ${alpha * 0.65})`);
+      glow.addColorStop(1, 'rgba(255, 224, 158, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(bx, by, sz * 2.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#fff2ce';
+      ctx.beginPath();
+      ctx.ellipse(bx - sz * 0.55 * flap, by, sz * flap, sz * 0.52, -0.35, 0, Math.PI * 2);
+      ctx.ellipse(bx + sz * 0.55 * flap, by, sz * flap, sz * 0.52, 0.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+  }
+
+  private drawForegroundBokeh(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    ambientTime: number,
+    isWarm: number
+  ): void {
+    ctx.save();
+    for (const o of this.bokehOrbs) {
+      let x = ((o.x - this.windOffset * 1.8 - ambientTime * o.speedX) % 1.2) * width;
+      if (x < -o.radius) x += width * 1.2;
+      const y = ((o.y + ambientTime * o.speedY) % 1.2) * height - height * 0.1;
+      const tint =
+        isWarm > 0.35 && o.phase > 2.8
+          ? `255, 214, 146`
+          : `206, 226, 255`;
+      const grad = ctx.createRadialGradient(x, y, 0, x, y, o.radius);
+      grad.addColorStop(0, `rgba(${tint}, ${o.alpha * 1.1})`);
+      grad.addColorStop(0.65, `rgba(${tint}, ${o.alpha * 0.35})`);
+      grad.addColorStop(1, `rgba(${tint}, 0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(x, y, o.radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -739,12 +1130,10 @@ export class SkySceneRenderer {
       this.drawEightPointStar(ctx, headX, headY, 3.8 * fade, `rgba(255, 250, 236, ${fade})`, 14);
     };
 
-    // Opening Act I wish meteor right before the friend descends
     if (t >= 1.1 && t <= 2.35) {
       drawMeteor((t - 1.1) / 1.25, width * 0.16, height * 0.12, width * 0.56, height * 0.30, 0.24);
     }
 
-    // Gentle repeating wish meteor during the calm living finale loop
     if (t >= 25.0) {
       const cycle = ((ambientTime - 2.0) % 9.5 + 9.5) % 9.5;
       if (cycle < 1.35) {
@@ -759,13 +1148,20 @@ export class SkySceneRenderer {
     height: number,
     palette: Omit<PaletteStop, 't'>,
     flightFactor: number,
-    finaleFactor: number
+    finaleFactor: number,
+    auroraReveal: number,
+    ambientTime: number
   ): void {
     ctx.save();
     const baseY = height * (0.76 - flightFactor * 0.05 + finaleFactor * 0.01);
     const farColor = lerpRGB(palette.mid, palette.zenith, 0.35);
     const nearColor = lerpRGB(palette.cloudBase, palette.mid, 0.32);
-    const rim = lerpRGB(palette.cloudTop, [255, 234, 206], 0.35);
+
+    // Aurora breathing sheen tints mountain rims softly mint-gold in Acts IV-V
+    const auroraPulse = 0.5 + 0.5 * Math.sin(ambientTime * 0.7);
+    const auroraRim = lerpRGB([148, 224, 206], [248, 212, 152], auroraPulse);
+    const baseRim = lerpRGB(palette.cloudTop, [255, 234, 206], 0.35);
+    const rim = lerpRGB(baseRim, auroraRim, auroraReveal * 0.45);
 
     const drawRange = (amp: number, shift: number, color: RGB, alpha: number, withRim: boolean) => {
       ctx.globalAlpha = alpha;
@@ -786,8 +1182,8 @@ export class SkySceneRenderer {
       ctx.fill();
 
       if (withRim) {
-        ctx.strokeStyle = rgbStr(rim, 0.16);
-        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = rgbStr(rim, 0.16 + auroraReveal * 0.16);
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
         for (let i = 0; i <= steps; i++) {
           const u = i / steps;
@@ -819,7 +1215,6 @@ export class SkySceneRenderer {
     const my = height * lerp(0.18, 0.16, finaleFactor) + Math.sin(ambientTime * 0.5) * 2.5;
     const r = Math.max(24, Math.min(width, height) * 0.047);
 
-    // Double luminous lunar corona
     const outerHalo = ctx.createRadialGradient(mx, my, r * 0.3, mx, my, r * 5.2);
     outerHalo.addColorStop(0, 'rgba(255, 238, 200, 0.22)');
     outerHalo.addColorStop(0.35, 'rgba(220, 206, 248, 0.11)');
@@ -830,7 +1225,6 @@ export class SkySceneRenderer {
     ctx.arc(mx, my, r * 5.2, 0, Math.PI * 2);
     ctx.fill();
 
-    // Sculpted crescent with subtle golden-pearl gradient
     ctx.save();
     ctx.translate(mx, my);
     ctx.rotate(-0.34);
@@ -847,21 +1241,18 @@ export class SkySceneRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // Subtle painterly inner rim highlight
     ctx.strokeStyle = 'rgba(255, 253, 242, 0.55)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.arc(0, 0, r - 0.8, 0.45 * Math.PI, 1.55 * Math.PI, false);
     ctx.stroke();
 
-    // Faint warm crater shadows on the crescent arc
     ctx.fillStyle = 'rgba(202, 168, 138, 0.2)';
     ctx.beginPath();
     ctx.arc(-r * 0.62, -r * 0.12, r * 0.12, 0, Math.PI * 2);
     ctx.arc(-r * 0.48, r * 0.36, r * 0.08, 0, Math.PI * 2);
     ctx.fill();
 
-    // Tiny nestled companion twilight star
     const starTwinkle = 0.72 + 0.28 * Math.sin(ambientTime * 2.4);
     this.drawEightPointStar(ctx, r * 0.62, -r * 0.24, 4.2 * starTwinkle, '#fff4d6', 12);
 
@@ -951,7 +1342,6 @@ export class SkySceneRenderer {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Moving starlight spark traveling along the friendship arc
     if (progress > 0.05 && progress < 1) {
       const u = progress;
       const tx = (1 - u) * (1 - u) * x1 + 2 * (1 - u) * u * cx + u * u * x2;
@@ -992,11 +1382,69 @@ export class SkySceneRenderer {
       const tilt = Math.cos(ambientTime * 0.95 + l.phase) * 0.07;
       const lx = l.x * width + sway;
       let ly = ((l.y - riseTime * l.speedY) % 1.08) * height;
-      if (ly < -50) ly += height * 1.08;
+      if (ly < -55) ly += height * 1.08;
 
-      const alpha = active * visibility * 0.92;
+      const alpha = active * visibility * 0.94;
       const w = 13 * l.scale;
       const h = 18 * l.scale;
+
+      if (l.kind === 'star') {
+        // Traditional Vietnamese 5-point glowing paper star lantern (đèn ông sao)
+        const r = 13 * l.scale;
+        const glow = ctx.createRadialGradient(lx, ly, 1, lx, ly, r * 3.1);
+        glow.addColorStop(0, `rgba(255, 198, 118, ${alpha * 0.62})`);
+        glow.addColorStop(0.5, `rgba(228, 102, 88, ${alpha * 0.22})`);
+        glow.addColorStop(1, 'rgba(228, 102, 88, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(lx, ly, r * 3.1, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.save();
+        ctx.translate(lx, ly);
+        ctx.rotate(tilt * 1.3);
+
+        // Bamboo hoop ring
+        ctx.strokeStyle = `rgba(255, 224, 150, ${alpha * 0.72})`;
+        ctx.lineWidth = 1.2 * l.scale;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.92, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Warm glowing crimson-gold 5-pointed star body
+        const starGrad = ctx.createRadialGradient(0, 0, 1, 0, 0, r * 1.05);
+        starGrad.addColorStop(0, `rgba(255, 248, 206, ${alpha})`);
+        starGrad.addColorStop(0.5, `rgba(246, 134, 96, ${alpha * 0.94})`);
+        starGrad.addColorStop(1, `rgba(198, 66, 66, ${alpha * 0.9})`);
+        ctx.fillStyle = starGrad;
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const angle = (i * Math.PI) / 5 - Math.PI / 2;
+          const rad = i % 2 === 0 ? r * 1.05 : r * 0.42;
+          const px = Math.cos(angle) * rad;
+          const py = Math.sin(angle) * rad;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        // Delicate inner bamboo frame cross-lines
+        ctx.strokeStyle = `rgba(255, 232, 168, ${alpha * 0.5})`;
+        ctx.lineWidth = 0.8 * l.scale;
+        ctx.stroke();
+
+        // Hanging gold-red tassel
+        const ts = Math.sin(ambientTime * 2.2 + l.phase) * 3.5 * l.scale;
+        ctx.strokeStyle = `rgba(232, 98, 86, ${alpha * 0.85})`;
+        ctx.lineWidth = 1.3 * l.scale;
+        ctx.beginPath();
+        ctx.moveTo(0, r * 0.92);
+        ctx.quadraticCurveTo(ts * 0.6, r * 1.32, ts, r * 1.72);
+        ctx.stroke();
+        ctx.restore();
+        continue;
+      }
 
       const glowRGB =
         l.hue === 'amber'
@@ -1018,7 +1466,6 @@ export class SkySceneRenderer {
       ctx.translate(lx, ly);
       ctx.rotate(tilt);
 
-      // Classic tapered paper sky lantern silhouette (đèn hoa đăng / đèn trời)
       const bodyGrad = ctx.createRadialGradient(0, h * 0.14, 1, 0, 0, h * 0.72);
       bodyGrad.addColorStop(0, `rgba(255, 252, 236, ${alpha})`);
       bodyGrad.addColorStop(0.45, `rgba(${glowRGB}, ${alpha * 0.96})`);
@@ -1033,7 +1480,6 @@ export class SkySceneRenderer {
       ctx.closePath();
       ctx.fill();
 
-      // Delicate translucent bamboo rib lines
       ctx.strokeStyle = `rgba(154, 78, 52, ${alpha * 0.34})`;
       ctx.lineWidth = Math.max(0.6, 0.75 * l.scale);
       ctx.beginPath();
@@ -1045,21 +1491,18 @@ export class SkySceneRenderer {
       ctx.quadraticCurveTo(w * 0.3, 0, w * 0.18, h * 0.48);
       ctx.stroke();
 
-      // Bamboo bottom ring rim & top collar
       ctx.strokeStyle = `rgba(116, 60, 44, ${alpha * 0.68})`;
       ctx.lineWidth = 1.4 * l.scale;
       ctx.beginPath();
       ctx.ellipse(0, h * 0.47, w * 0.34, h * 0.08, 0, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Inner warm flickering flame bead
       const fPulse = 0.85 + Math.sin(ambientTime * 6 + l.phase) * 0.15;
       ctx.fillStyle = `rgba(255, 252, 234, ${alpha})`;
       ctx.beginPath();
       ctx.ellipse(0, h * 0.24, w * 0.15 * fPulse, h * 0.16 * fPulse, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Gentle red-gold silk tassel swaying below larger foreground lanterns
       if (l.hasTassel) {
         const tasselSway = Math.sin(ambientTime * 2.2 + l.phase) * 3.5 * l.scale;
         ctx.strokeStyle = `rgba(218, 92, 82, ${alpha * 0.78})`;
@@ -1097,7 +1540,20 @@ export class SkySceneRenderer {
     ctx.save();
     ctx.translate(cx, cy);
 
-    // Ambient soft golden glow behind the tree
+    // Volumetric golden god rays fanning gently from the crowning apex star
+    const crownReveal = smoothRange(t, 21.8, 22.9);
+    if (crownReveal > 0.05) {
+      this.drawGodRays(
+        ctx,
+        TREE_STAR_TIP[0] * scaleX,
+        TREE_STAR_TIP[1] * scaleY,
+        scaleY * 1.85,
+        ambientTime,
+        crownReveal * 0.19,
+        'rgba(255, 232, 178,'
+      );
+    }
+
     const bgGlow = ctx.createRadialGradient(0, 0, 10, 0, 0, scaleY * 1.5);
     bgGlow.addColorStop(0, `rgba(255, 214, 146, ${0.18 * reveal})`);
     bgGlow.addColorStop(0.55, `rgba(148, 198, 212, ${0.08 * reveal})`);
@@ -1107,7 +1563,7 @@ export class SkySceneRenderer {
     ctx.arc(0, 0, scaleY * 1.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Ethereal translucent pine mist silhouette nested softly inside the star lines
+    // Soft translucent pine mist silhouette nested inside star garlands
     const mistAlpha = smoothRange(t, 19.2, 22.8) * 0.26 * reveal;
     if (mistAlpha > 0.01) {
       const mistGrad = ctx.createLinearGradient(0, -scaleY, 0, scaleY * 0.9);
@@ -1142,7 +1598,6 @@ export class SkySceneRenderer {
     const lineDraw = smoothRange(t, 18.4, 22.1);
     const tierCount = TREE_TIERS.length;
 
-    // Shimmering garland arcs across each tier
     ctx.strokeStyle = `rgba(255, 226, 168, ${0.56 * reveal})`;
     ctx.lineWidth = 1.35;
 
@@ -1167,9 +1622,7 @@ export class SkySceneRenderer {
             if (segT >= 1) {
               ctx.quadraticCurveTo(midX, midY, px, py);
             } else {
-              const ex = lerp(prev[0] * scaleX, px, segT);
-              const ey = lerp(prev[1] * scaleY, py, segT);
-              ctx.lineTo(ex, ey);
+              ctx.lineTo(lerp(prev[0] * scaleX, px, segT), lerp(prev[1] * scaleY, py, segT));
             }
           }
         }
@@ -1177,7 +1630,6 @@ export class SkySceneRenderer {
       ctx.stroke();
     });
 
-    // Diagonal constellation branch lines ascending toward the apex
     if (lineDraw > 0.15) {
       ctx.strokeStyle = `rgba(255, 232, 186, ${0.38 * reveal})`;
       ctx.lineWidth = 0.95;
@@ -1207,20 +1659,27 @@ export class SkySceneRenderer {
       ctx.stroke();
     }
 
-    // Subtle sculpted trunk lines & glowing starlight pedestal base
     if (lineDraw > 0.05) {
       const trunkAlpha = clamp(lineDraw * 1.4) * 0.48 * reveal;
       ctx.strokeStyle = `rgba(255, 214, 152, ${trunkAlpha})`;
       ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.moveTo(-scaleX * 0.075, scaleY * 0.8);
-      ctx.lineTo(-scaleX * 0.095, scaleY * 0.99);
+      ctx.lineTo(-scaleX * 0.095, scaleY * 1.02);
       ctx.moveTo(scaleX * 0.075, scaleY * 0.8);
-      ctx.lineTo(scaleX * 0.095, scaleY * 0.99);
+      ctx.lineTo(scaleX * 0.095, scaleY * 1.02);
       ctx.stroke();
+
+      // Subtle glowing starlight mist anchoring the base into the ridge horizon
+      const rootGlow = ctx.createRadialGradient(0, scaleY * 1.02, 4, 0, scaleY * 1.02, scaleX * 0.65);
+      rootGlow.addColorStop(0, `rgba(255, 224, 166, ${0.22 * reveal})`);
+      rootGlow.addColorStop(1, 'rgba(255, 224, 166, 0)');
+      ctx.fillStyle = rootGlow;
+      ctx.beginPath();
+      ctx.ellipse(0, scaleY * 1.02, scaleX * 0.65, scaleY * 0.14, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
 
-    // Delicate ornaments & softly dangling teardrop star chimes on edge tips
     this.treeNodes.forEach((node, idx) => {
       const nodeReveal = clamp((t - (18.4 + (4 - node.tier) * 0.55 + (idx % 4) * 0.18)) / 0.7);
       if (nodeReveal <= 0.01) return;
@@ -1243,7 +1702,6 @@ export class SkySceneRenderer {
       ctx.arc(nx, ny, (2.3 + (idx % 2) * 1.0) * twinkle, 0, Math.PI * 2);
       ctx.fill();
 
-      // Tiny swaying diamond chime hanging from outer bough tips
       if (node.isEdge) {
         const sway = Math.sin(ambientTime * 1.9 + idx) * 2.5;
         ctx.strokeStyle = `rgba(255, 232, 180, ${0.42 * nodeReveal})`;
@@ -1264,26 +1722,24 @@ export class SkySceneRenderer {
       }
     });
 
-    // Radiant crowning 8-point Sky star with delicate double halo ring
-    const crownReveal = smoothRange(t, 21.8, 22.9);
     if (crownReveal > 0.01) {
       const tx = TREE_STAR_TIP[0] * scaleX;
       const ty = TREE_STAR_TIP[1] * scaleY;
       const pulse = 0.92 + 0.1 * Math.sin(ambientTime * 2.6);
 
-      ctx.strokeStyle = `rgba(255, 232, 180, ${0.48 * crownReveal})`;
+      ctx.globalAlpha = crownReveal;
+      ctx.strokeStyle = 'rgba(255, 232, 180, 0.48)';
       ctx.lineWidth = 1.15;
       ctx.beginPath();
       ctx.arc(tx, ty, 20 * crownReveal * pulse, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.strokeStyle = `rgba(255, 240, 208, ${0.24 * crownReveal})`;
+      ctx.strokeStyle = 'rgba(255, 240, 208, 0.24)';
       ctx.lineWidth = 0.85;
       ctx.beginPath();
       ctx.arc(tx, ty, 27 * crownReveal * pulse, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.globalAlpha = crownReveal;
       this.drawEightPointStar(ctx, tx, ty, 15.5 * crownReveal * pulse, '#fff3cf', 44);
     }
 
@@ -1340,11 +1796,9 @@ export class SkySceneRenderer {
     grad.addColorStop(0.45, rgbStr(lerpRGB(topColor, baseColor, 0.55)));
     grad.addColorStop(1, rgbStr(baseColor));
 
-    // Solid bottom cloud floor so zero gaps ever appear between wrapped lobes
     ctx.fillStyle = grad;
     ctx.fillRect(-40, baseY, width + 80, height - baseY + 40);
 
-    // Draw each wrapped billow as an independent closed dome (eliminates diagonal wrap seams!)
     const rimStroke = rgbStr(lerpRGB(topColor, [255, 240, 214], 0.52), 0.34);
     for (const lobe of lobes) {
       let lx = (lobe.xRatio - scrollOffset) % 1.24;
@@ -1383,7 +1837,6 @@ export class SkySceneRenderer {
     const islandW = Math.min(width * 0.64, 580);
     const islandH = islandW * 0.16;
 
-    // Tiny hovering Sky pebble islets flanking the sanctuary
     for (const shard of this.shards) {
       const sx = cx + shard.xOffset * islandW;
       const sy = topY + shard.yOffset + Math.sin(ambientTime * shard.speed + shard.phase) * 7;
@@ -1398,14 +1851,12 @@ export class SkySceneRenderer {
       ctx.closePath();
       ctx.fill();
 
-      // Tiny snow cap atop shard
       ctx.fillStyle = rgbStr(lerpRGB([206, 222, 246], [255, 226, 198], isWarm), 0.92);
       ctx.beginPath();
       ctx.ellipse(sx - sz * 0.1, sy - sz * 0.08, sz * 0.78, sz * 0.28, -0.06, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Main floating rocky underside with carved angular facets
     const rockMain = ctx.createLinearGradient(cx, topY, cx, topY + islandH * 2.0);
     rockMain.addColorStop(0, rgbStr(lerpRGB([66, 78, 122], [128, 92, 108], isWarm)));
     rockMain.addColorStop(0.55, rgbStr(lerpRGB([30, 40, 74], [58, 44, 68], isWarm)));
@@ -1423,7 +1874,6 @@ export class SkySceneRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // Sunlit warm rock facet highlight on center-left & right cliffs
     ctx.fillStyle = rgbStr(lerpRGB([92, 108, 152], [166, 122, 122], isWarm), 0.32);
     ctx.beginPath();
     ctx.moveTo(cx - islandW * 0.28, topY + 14);
@@ -1433,10 +1883,8 @@ export class SkySceneRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // Delicate crystalline icicles hanging off the rock rim
     ctx.fillStyle = rgbStr(lerpRGB([188, 218, 250], [244, 214, 200], isWarm), 0.65);
-    const iciclePositions = [-0.42, -0.36, -0.26, 0.28, 0.38, 0.44];
-    iciclePositions.forEach((xp, idx) => {
+    [-0.42, -0.36, -0.26, 0.28, 0.38, 0.44].forEach((xp, idx) => {
       const ix = cx + xp * islandW;
       const iy = topY + 16 + (idx % 2) * 5;
       const ilen = 14 + (idx % 3) * 8;
@@ -1448,7 +1896,6 @@ export class SkySceneRenderer {
       ctx.fill();
     });
 
-    // Architectural carved Sky Stone Archway with double depth & hanging lanterns
     const archW = Math.min(islandW * 0.34, 158);
     const archH = archW * 0.96;
     const pillarW = Math.max(16, archW * 0.16);
@@ -1457,7 +1904,6 @@ export class SkySceneRenderer {
     const springY = topY - archH * 0.54;
 
     ctx.save();
-    // Back depth rim
     const stoneBack = rgbStr(lerpRGB([28, 38, 68], [62, 48, 68], isWarm), 0.9);
     const stoneFront = rgbStr(lerpRGB([58, 72, 112], [116, 86, 102], isWarm), 0.96);
     const stoneHighlight = rgbStr(lerpRGB([140, 162, 206], [238, 186, 152], isWarm), 0.55);
@@ -1473,7 +1919,6 @@ export class SkySceneRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // Front sculpted stone face
     ctx.strokeStyle = stoneFront;
     ctx.lineWidth = pillarW;
     ctx.lineCap = 'butt';
@@ -1484,7 +1929,6 @@ export class SkySceneRenderer {
     ctx.lineTo(rightX, topY + 4);
     ctx.stroke();
 
-    // Inner glowing rim light tracing the arch interior when warm
     ctx.strokeStyle = `rgba(255, 224, 164, ${0.14 + isWarm * 0.46})`;
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -1494,7 +1938,6 @@ export class SkySceneRenderer {
     ctx.lineTo(rightX - pillarW * 0.46, topY);
     ctx.stroke();
 
-    // Carved beveled pillar pedestals & lintel blocks
     ctx.fillStyle = stoneFront;
     ctx.fillRect(leftX - pillarW * 0.72, topY - 12, pillarW * 1.44, 16);
     ctx.fillRect(rightX - pillarW * 0.72, topY - 12, pillarW * 1.44, 16);
@@ -1502,7 +1945,6 @@ export class SkySceneRenderer {
     ctx.fillRect(leftX - pillarW * 0.72, topY - 12, pillarW * 1.44, 3);
     ctx.fillRect(rightX - pillarW * 0.72, topY - 12, pillarW * 1.44, 3);
 
-    // Carved glowing chevron rune bands on the pillars
     const runeGlow = 0.25 + isWarm * (0.65 + Math.sin(ambientTime * 2.5) * 0.12);
     ctx.strokeStyle = `rgba(255, 226, 158, ${runeGlow})`;
     ctx.lineWidth = 1.6;
@@ -1516,7 +1958,6 @@ export class SkySceneRenderer {
       });
     });
 
-    // Keystone diamond rune crowning the arch
     const ky = springY - archW * 0.5;
     ctx.fillStyle = stoneFront;
     ctx.beginPath();
@@ -1536,13 +1977,11 @@ export class SkySceneRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // Soft pillow of snow resting on the top crown of the stone arch
     ctx.fillStyle = rgbStr(lerpRGB([214, 226, 248], [255, 232, 206], isWarm), 0.94);
     ctx.beginPath();
     ctx.ellipse(cx, ky - 13, 18, 5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Two delicate hanging warm lanterns swaying softly inside the arch corners
     const lanternSway = Math.sin(ambientTime * 1.45) * 3;
     [
       [leftX + pillarW * 0.95, springY - archW * 0.14],
@@ -1575,7 +2014,6 @@ export class SkySceneRenderer {
     });
     ctx.restore();
 
-    // Lush layered snowy blanket draping over the top of the floating island
     const snowGrad = ctx.createLinearGradient(cx, topY - 10, cx, topY + 30);
     snowGrad.addColorStop(0, rgbStr(lerpRGB([224, 234, 252], [255, 234, 212], isWarm)));
     snowGrad.addColorStop(0.65, rgbStr(lerpRGB([156, 174, 214], [224, 176, 160], isWarm)));
@@ -1591,7 +2029,7 @@ export class SkySceneRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // Quiet small carved stone candle pedestal resting at the shrine center
+    // Small sacred rune pedestal
     const pedW = 22;
     const pedH = 14;
     ctx.fillStyle = rgbStr(lerpRGB([58, 70, 108], [108, 82, 96], isWarm));
@@ -1605,7 +2043,6 @@ export class SkySceneRenderer {
     ctx.fillStyle = rgbStr(lerpRGB([150, 168, 206], [244, 198, 162], isWarm), 0.72);
     ctx.fillRect(cx - pedW * 0.5, topY - pedH, pedW, 3);
 
-    // Rich storybook evergreens flanking the shrine island
     this.drawRichPine(ctx, cx - islandW * 0.38, topY + 1, islandW * 0.082, isWarm, 1, false, ambientTime);
     this.drawRichPine(ctx, cx - islandW * 0.31, topY + 3, islandW * 0.056, isWarm, 1, false, ambientTime);
     this.drawRichPine(ctx, cx + islandW * 0.37, topY + 2, islandW * 0.072, isWarm, -1, false, ambientTime);
@@ -1621,7 +2058,6 @@ export class SkySceneRenderer {
     decorated: boolean,
     ambientTime: number
   ): void {
-    // Trunk
     ctx.fillStyle = rgbStr(lerpRGB([28, 34, 62], [62, 42, 54], isWarm));
     ctx.fillRect(x - size * 0.09, baseY - size * 0.25, size * 0.18, size * 0.3);
 
@@ -1630,13 +2066,11 @@ export class SkySceneRenderer {
     const snowCap = rgbStr(lerpRGB([206, 224, 248], [255, 228, 204], isWarm), 0.9);
     const rimColor = `rgba(255, 214, 152, ${0.18 + isWarm * 0.38})`;
 
-    // Four lush scalloped overlapping pine bough tiers
     for (let i = 0; i < 4; i++) {
       const y = baseY - size * 0.18 - i * size * 0.44;
       const w = size * (1.08 - i * 0.2);
       const h = size * (0.72 - i * 0.06);
 
-      // Deep pine tier body with scalloped soft base
       ctx.fillStyle = i % 2 === 0 ? pineDeep : pineMid;
       ctx.beginPath();
       ctx.moveTo(x, y - h);
@@ -1647,7 +2081,6 @@ export class SkySceneRenderer {
       ctx.closePath();
       ctx.fill();
 
-      // Curved soft snow pillow clinging to upper bough tips
       ctx.fillStyle = snowCap;
       ctx.beginPath();
       ctx.moveTo(x, y - h);
@@ -1658,7 +2091,6 @@ export class SkySceneRenderer {
       ctx.closePath();
       ctx.fill();
 
-      // Subtle warm directional rim light on side facing the candles/tree
       ctx.strokeStyle = rimColor;
       ctx.lineWidth = 1.2;
       ctx.beginPath();
@@ -1666,7 +2098,6 @@ export class SkySceneRenderer {
       ctx.quadraticCurveTo(x + lightSide * w * 0.24, y - h * 0.38, x + lightSide * w * 0.54, y - 2);
       ctx.stroke();
 
-      // Optional subtle festive starlight baubles on ridge pines
       if (decorated && i < 3) {
         const twinkle = 0.72 + 0.28 * Math.sin(ambientTime * 2.4 + i * 1.9 + x);
         ctx.fillStyle = i % 2 === 0 ? `rgba(255, 224, 152, ${twinkle})` : `rgba(255, 188, 162, ${twinkle})`;
@@ -1687,22 +2118,33 @@ export class SkySceneRenderer {
   ): void {
     const scale = clamp(width / 1020, 0.78, 1.16);
     const lit = smoothRange(t, CANDLE_IGNITE_TIME - 0.05, CANDLE_IGNITE_TIME + 0.35);
+    const snowOnHead = 1 - smoothRange(t, CANDLE_IGNITE_TIME, CANDLE_IGNITE_TIME + 1.8);
 
-    const approach = smoothRange(t, 4.3, 5.65);
-    // Step right in so both candle flames literally kiss at t=5.75s!
+    // Friendly Sky greeting bow when the friend lands (4.3 - 5.1s) before stepping in to light candles
+    const bowCurve = Math.sin(clamp((t - 4.35) / 0.75) * Math.PI);
+    const approach = smoothRange(t, 5.0, 5.7);
     const charAX = centerX - lerp(62, 22, approach) * scale;
     const charAY = groundY;
-    const tiltA = smoothRange(t, 5.2, 5.75) * (1 - smoothRange(t, 6.4, 7.6)) * 0.14;
+    const tiltA =
+      bowCurve * 0.16 +
+      smoothRange(t, 5.3, 5.75) * (1 - smoothRange(t, 6.4, 7.6)) * 0.14;
 
-    const glide = easeOutCubic(clamp((t - 2.3) / 2.4));
+    const glide = easeOutCubic(clamp((t - 2.3) / 2.0));
     const hasGlided = t >= 2.3;
     const charBX = centerX + lerp(225, 62, glide) * scale - approach * 40 * scale;
     const charBY =
       groundY - (1 - glide) * 215 * scale - Math.sin(glide * Math.PI) * 32 * scale;
-    const tiltB = -smoothRange(t, 5.2, 5.75) * (1 - smoothRange(t, 6.4, 7.6)) * 0.14;
     const flyingB = hasGlided && glide < 0.96;
+    const tiltB = flyingB
+      ? -0.26
+      : -bowCurve * 0.16 -
+        smoothRange(t, 5.3, 5.75) * (1 - smoothRange(t, 6.4, 7.6)) * 0.14;
 
-    // Warm ground bounce-light pool radiating outward when candles meet
+    // Soft landing snow puff right under friend's boots at touch-down (t = 4.25s)
+    if (t >= 4.22 && t <= 5.05) {
+      this.drawSnowPuff(ctx, charBX, groundY, scale, (t - 4.22) / 0.83);
+    }
+
     if (lit > 0.01) {
       const pool = ctx.createRadialGradient(centerX, groundY + 2, 4, centerX, groundY + 2, 175 * scale);
       pool.addColorStop(0, `rgba(255, 208, 134, ${0.48 * lit})`);
@@ -1728,9 +2170,10 @@ export class SkySceneRenderer {
       holdCandle: true,
       pose: 'stand',
       wave: smoothRange(t, 7.2, 9.5) * Math.sin(ambientTime * 3.8) * 0.12,
+      snowFrost: snowOnHead,
     });
 
-    // Subtle cold winter breath puff before the warm candle ignites
+    // Subtle cold winter breath puff before candle warms the air
     if (t < CANDLE_IGNITE_TIME) {
       const bp = (ambientTime * 0.48) % 1;
       const bAlpha = Math.sin(bp * Math.PI) * 0.34 * (1 - smoothRange(t, 5.4, 5.8));
@@ -1760,16 +2203,17 @@ export class SkySceneRenderer {
         style: FRIEND_STYLE,
         ambientTime,
         phaseOffset: 1.4,
-        tilt: flyingB ? -0.26 : tiltB,
+        tilt: tiltB,
         candleLit: lit > 0.05 ? lit : 0.08,
         holdCandle: !flyingB,
         pose: flyingB ? 'fly' : 'stand',
         wave: smoothRange(t, 7.6, 10.0) * Math.sin(ambientTime * 3.6 + 1) * 0.12,
+        snowFrost: snowOnHead * 0.85,
       });
       ctx.restore();
     }
 
-    // Gentle rising warm light embers & friendship star motes in Act II
+    // Gentle rising warm light embers in Act II
     const bondAlpha = smoothRange(t, 6.6, 8.2) * (1 - smoothRange(t, 11.2, 12.2));
     if (bondAlpha > 0.01) {
       for (let i = 0; i < 4; i++) {
@@ -1789,6 +2233,28 @@ export class SkySceneRenderer {
         ctx.restore();
       }
     }
+  }
+
+  private drawSnowPuff(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    scale: number,
+    p: number
+  ): void {
+    const prog = clamp(p);
+    const alpha = (1 - prog) * 0.65;
+    ctx.save();
+    for (let i = 0; i < 7; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const dist = (6 + easeOutCubic(prog) * (20 + i * 4)) * scale * side;
+      const r = (3.5 + prog * 4.5) * scale;
+      ctx.fillStyle = `rgba(238, 246, 255, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(x + dist, y - prog * (6 + (i % 3) * 3) * scale, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   private drawIgnitionBurst(
@@ -1832,7 +2298,6 @@ export class SkySceneRenderer {
     }
     ctx.globalAlpha = 1;
 
-    // Swirl of luminous golden Sky butterflies
     const bAlpha = smoothRange(dt, 0.15, 0.85) * (1 - smoothRange(dt, 4.8, 6.2));
     if (bAlpha > 0.01) {
       ctx.save();
@@ -1904,7 +2369,6 @@ export class SkySceneRenderer {
     const tailStart = Math.max(0, p - 0.36);
     const [tx0, ty0] = pathAt(tailStart);
 
-    // Dynamic tail-to-head gradient so the light ribbons always glow right from start!
     const drawRibbon = (offsetY: number, color: string, widthPx: number) => {
       const grad = ctx.createLinearGradient(tx0, ty0, hx, hy);
       grad.addColorStop(0, 'rgba(255,220,160,0)');
@@ -1937,7 +2401,6 @@ export class SkySceneRenderer {
     ctx.arc(hx, hy - 14, 112 * scale, 0, Math.PI * 2);
     ctx.fill();
 
-    // Sparkling wing-dust trailing directly from cape tips
     for (let i = 0; i < 8; i++) {
       const u = Math.max(0, p - i * 0.028 - (ambientTime * 0.015) % 0.02);
       const [sx, sy] = pathAt(u);
@@ -1948,7 +2411,6 @@ export class SkySceneRenderer {
       ctx.fill();
     }
 
-    // Trailing friend (blue-lavender cape)
     const bob = Math.sin(ambientTime * 2.8) * 3.5;
     this.drawSkyChild(ctx, {
       x: hx - 32 * scale,
@@ -1963,9 +2425,9 @@ export class SkySceneRenderer {
       holdCandle: false,
       pose: 'fly',
       wave: 0,
+      snowFrost: 0,
     });
 
-    // Leading friend (Quỳnh Ngô — amber-coral cape)
     this.drawSkyChild(ctx, {
       x: hx + 28 * scale,
       y: hy - 2 * scale - bob * 0.6,
@@ -1979,9 +2441,9 @@ export class SkySceneRenderer {
       holdCandle: false,
       pose: 'fly',
       wave: 0,
+      snowFrost: 0,
     });
 
-    // Draw reaching arms & glowing clasped-hand friendship star orb cleanly BETWEEN both shoulders
     const backHandX = hx - 22 * scale;
     const backHandY = hy - 26 * scale + bob;
     const frontHandX = hx + 16 * scale;
@@ -2025,9 +2487,10 @@ export class SkySceneRenderer {
     ctx.save();
     ctx.globalAlpha = reveal;
 
-    // Gentle curved snowy ridge right underneath the constellation tree
+    // Gentle curved snowy ridge tinted slightly by aurora reflection
+    const auroraGlow = 0.5 + 0.5 * Math.sin(ambientTime * 0.7);
     const ridgeGrad = ctx.createLinearGradient(0, ridgeY - 26, 0, height);
-    ridgeGrad.addColorStop(0, 'rgba(222, 212, 232, 0.9)');
+    ridgeGrad.addColorStop(0, 'rgba(222, 212, 232, 0.92)');
     ridgeGrad.addColorStop(0.24, 'rgba(72, 68, 108, 0.94)');
     ridgeGrad.addColorStop(1, 'rgba(14, 19, 44, 0.98)');
     ctx.fillStyle = ridgeGrad;
@@ -2039,22 +2502,19 @@ export class SkySceneRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // Soft glowing horizon snow rim
-    ctx.strokeStyle = 'rgba(255, 228, 190, 0.48)';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = rgbStr(lerpRGB([255, 228, 190], [176, 236, 220], auroraGlow * 0.35), 0.52);
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
     ctx.moveTo(-20, ridgeY + 18);
     ctx.quadraticCurveTo(width * 0.25, ridgeY - 12, width * 0.5, ridgeY - 20);
     ctx.quadraticCurveTo(width * 0.76, ridgeY - 10, width + 20, ridgeY + 26);
     ctx.stroke();
 
-    // Flanking layered storybook pines subtly decorated with warm twinkles
     this.drawRichPine(ctx, width * 0.14, ridgeY + 4, 48 * scale, 0.82, 1, true, ambientTime);
     this.drawRichPine(ctx, width * 0.20, ridgeY + 2, 32 * scale, 0.85, 1, false, ambientTime);
     this.drawRichPine(ctx, width * 0.82, ridgeY + 5, 44 * scale, 0.82, -1, true, ambientTime);
     this.drawRichPine(ctx, width * 0.87, ridgeY + 9, 29 * scale, 0.85, -1, false, ambientTime);
 
-    // Two cozy seated Sky friends gathered around a glowing festive stone lantern
     const duoCenterX = width * 0.5;
     const duoY = ridgeY - 16;
 
@@ -2067,10 +2527,8 @@ export class SkySceneRenderer {
     ctx.arc(duoCenterX, duoY - 10, 128 * scale, 0, Math.PI * 2);
     ctx.fill();
 
-    // Detailed cozy sculpted Sky campfire lantern/candle nestled between them
     this.drawSculptedCandle(ctx, duoCenterX, duoY - 1, scale * 1.15, 1, ambientTime, 0.5, true);
 
-    // Small neatly wrapped festive gift box with twin satin ribbon bow beside the lantern
     const gx = duoCenterX + 15 * scale;
     const gy = duoY - 0.5;
     ctx.fillStyle = '#c45b58';
@@ -2080,7 +2538,6 @@ export class SkySceneRenderer {
     ctx.fillStyle = '#f8d894';
     ctx.fillRect(gx - 1.15 * scale, gy - 9 * scale, 2.3 * scale, 9 * scale);
     ctx.fillRect(gx - 5.8 * scale, gy - 5.2 * scale, 11.6 * scale, 2 * scale);
-    // Satin bow loops
     ctx.strokeStyle = '#ffe3a3';
     ctx.lineWidth = 1.4 * scale;
     ctx.beginPath();
@@ -2088,7 +2545,6 @@ export class SkySceneRenderer {
     ctx.ellipse(gx + 2.6 * scale, gy - 10.6 * scale, 2.8 * scale, 1.6 * scale, 0.45, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Soft rising ember motes floating up into the constellation tree above the duo
     for (let i = 0; i < 5; i++) {
       const rise = (ambientTime * (0.28 + i * 0.05) + i * 0.21) % 1;
       const ex = duoCenterX + Math.sin(ambientTime * 1.4 + i * 1.7) * (12 + i * 5) * scale;
@@ -2099,36 +2555,52 @@ export class SkySceneRenderer {
       ctx.fill();
     }
 
-    // Symmetrical cozy seated duo leaning warmly toward the candle flame
-    this.drawSkyChild(ctx, {
-      x: duoCenterX - 31 * scale,
-      y: duoY,
-      scale: scale * 0.92,
-      facing: 1,
-      style: QUYNH_STYLE,
-      ambientTime,
-      phaseOffset: 0.3,
-      tilt: 0.06,
-      candleLit: 0.75,
-      holdCandle: false,
-      pose: 'sit',
-      wave: smoothRange(t, 24.8, 26.8) * Math.sin(ambientTime * 2.2) * 0.08,
-    });
+    // Characters gracefully glide down & land onto the snowy ridge before sitting together!
+    const landProg = easeOutCubic(clamp((t - 19.6) / 1.9));
+    const landed = landProg >= 0.98;
+    const dropY = (1 - landProg) * 140 * scale;
+    const driftAX = (1 - landProg) * -45 * scale;
+    const driftBX = (1 - landProg) * 45 * scale;
 
-    this.drawSkyChild(ctx, {
-      x: duoCenterX + 33 * scale,
-      y: duoY,
-      scale: scale * 0.92,
-      facing: -1,
-      style: FRIEND_STYLE,
-      ambientTime,
-      phaseOffset: 1.8,
-      tilt: -0.06,
-      candleLit: 0.75,
-      holdCandle: false,
-      pose: 'sit',
-      wave: 0,
-    });
+    if (t >= 21.35 && t <= 22.35) {
+      const puffP = (t - 21.35) / 1.0;
+      this.drawSnowPuff(ctx, duoCenterX - 31 * scale, duoY, scale * 0.85, puffP);
+      this.drawSnowPuff(ctx, duoCenterX + 33 * scale, duoY, scale * 0.85, puffP);
+    }
+
+    if (t >= 19.6) {
+      this.drawSkyChild(ctx, {
+        x: duoCenterX - 31 * scale + driftAX,
+        y: duoY - dropY,
+        scale: scale * 0.92,
+        facing: 1,
+        style: QUYNH_STYLE,
+        ambientTime,
+        phaseOffset: 0.3,
+        tilt: landed ? 0.06 : 0.22,
+        candleLit: 0.75,
+        holdCandle: false,
+        pose: landed ? 'sit' : 'fly',
+        wave: smoothRange(t, 24.8, 26.8) * Math.sin(ambientTime * 2.2) * 0.08,
+        snowFrost: 0,
+      });
+
+      this.drawSkyChild(ctx, {
+        x: duoCenterX + 33 * scale + driftBX,
+        y: duoY - dropY,
+        scale: scale * 0.92,
+        facing: -1,
+        style: FRIEND_STYLE,
+        ambientTime,
+        phaseOffset: 1.8,
+        tilt: landed ? -0.06 : -0.22,
+        candleLit: 0.75,
+        holdCandle: false,
+        pose: landed ? 'sit' : 'fly',
+        wave: 0,
+        snowFrost: 0,
+      });
+    }
 
     ctx.restore();
   }
@@ -2148,7 +2620,6 @@ export class SkySceneRenderer {
     ctx.scale(scale, scale);
 
     if (withSaucer) {
-      // Brass & stone dish saucer
       ctx.fillStyle = '#6c5a6c';
       ctx.beginPath();
       ctx.ellipse(0, 0, 7.2, 2.6, 0, 0, Math.PI * 2);
@@ -2159,7 +2630,6 @@ export class SkySceneRenderer {
       ctx.fill();
     }
 
-    // Tapered sculpted ivory wax body with warm top bounce gradient
     const waxGrad = ctx.createLinearGradient(-3, -12, 3, 0);
     waxGrad.addColorStop(0, '#fffaf0');
     waxGrad.addColorStop(0.55, '#f4e3c4');
@@ -2169,13 +2639,11 @@ export class SkySceneRenderer {
     ctx.roundRect(-2.6, -12.5, 5.2, 12.2, 1.2);
     ctx.fill();
 
-    // Subtle melted wax drip on front edge
     ctx.fillStyle = '#fff9ec';
     ctx.beginPath();
     ctx.ellipse(-1.4, -10.5, 1, 2.2, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Wick
     ctx.strokeStyle = '#3b2b28';
     ctx.lineWidth = 0.9;
     ctx.beginPath();
@@ -2195,7 +2663,6 @@ export class SkySceneRenderer {
       ctx.arc(0, -18, glowR, 0, Math.PI * 2);
       ctx.fill();
 
-      // Layered teardrop flame (saffron outer -> bright golden middle -> incandescent white core)
       ctx.fillStyle = `rgba(255, 166, 86, ${lit * 0.95})`;
       ctx.beginPath();
       ctx.ellipse(0, -17.8, 3.8 * flicker, 7.2 * flicker, 0, 0, Math.PI * 2);
@@ -2230,6 +2697,7 @@ export class SkySceneRenderer {
       holdCandle: boolean;
       pose: 'stand' | 'fly' | 'sit';
       wave: number;
+      snowFrost: number;
     }
   ): void {
     const {
@@ -2245,6 +2713,7 @@ export class SkySceneRenderer {
       holdCandle,
       pose,
       wave,
+      snowFrost,
     } = opts;
 
     const flying = pose === 'fly';
@@ -2255,7 +2724,6 @@ export class SkySceneRenderer {
     ctx.save();
     ctx.translate(x, y);
 
-    // Grounded flat contact shadow BEFORE torso tilt so it sits flush on the snow
     if (!flying) {
       ctx.fillStyle = 'rgba(18, 22, 48, 0.36)';
       ctx.beginPath();
@@ -2267,9 +2735,7 @@ export class SkySceneRenderer {
     ctx.scale(facing * scale, scale);
     ctx.translate(0, bodyShiftY);
 
-    // 1. Articulated tunic legs & rounded winter boots
     if (sitting) {
-      // Cozy tucked forward knee silhouette in cream tunic & dark winter boots
       ctx.fillStyle = '#efe4d0';
       ctx.beginPath();
       ctx.roundRect(-6, -26, 20, 11, 5);
@@ -2295,7 +2761,6 @@ export class SkySceneRenderer {
       ctx.ellipse(-14, -4 + flutter * 0.25, 3.6, 2.4, -0.3, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      // Soft cream pants tucked into tiny winter boots
       ctx.strokeStyle = '#efe4d0';
       ctx.lineWidth = 4.8;
       ctx.lineCap = 'round';
@@ -2313,7 +2778,6 @@ export class SkySceneRenderer {
       ctx.fill();
     }
 
-    // 2. Back inner cape shadow fold (gives genuine 3D cloth volume)
     ctx.fillStyle = style.capeDeep;
     ctx.beginPath();
     ctx.moveTo(-4, -44);
@@ -2323,7 +2787,6 @@ export class SkySceneRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // 3. Sculpted multi-stop layered Sky Cape with scalloped Days of Feast fur hem
     const capeGrad = ctx.createLinearGradient(-20, -45, 16, -8);
     capeGrad.addColorStop(0, style.capeTop);
     capeGrad.addColorStop(0.58, style.capeMid);
@@ -2340,7 +2803,6 @@ export class SkySceneRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // Subtle diamond weave texture lines on cape
     ctx.strokeStyle = 'rgba(255, 245, 225, 0.14)';
     ctx.lineWidth = 0.8;
     ctx.beginPath();
@@ -2350,7 +2812,6 @@ export class SkySceneRenderer {
     ctx.quadraticCurveTo(-2 - flutter * 0.2, -25, -2, hemY + 1);
     ctx.stroke();
 
-    // Soft cream fluffy winter hem trim
     ctx.strokeStyle = style.capeTrim;
     ctx.lineWidth = 3.2;
     ctx.lineCap = 'round';
@@ -2360,7 +2821,6 @@ export class SkySceneRenderer {
     ctx.quadraticCurveTo(6, hemY + 4.8, 15.5, hemY - 2);
     ctx.stroke();
 
-    // Authentic Sky 5-star glowing Winged Light emblem down the cape back
     const starXBase = -9 - flutter * 0.22;
     for (let i = 0; i < 4; i++) {
       const sy = -36 + i * 5.6;
@@ -2377,7 +2837,6 @@ export class SkySceneRenderer {
       ctx.fill();
     }
 
-    // Warm rim highlight along front shoulder edge when facing candle light
     ctx.strokeStyle = `rgba(255, 232, 186, ${0.22 + candleLit * 0.48})`;
     ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -2385,13 +2844,11 @@ export class SkySceneRenderer {
     ctx.quadraticCurveTo(14.5, -30, 15.5, hemY - 2);
     ctx.stroke();
 
-    // 4. Layered rippling winter scarf + golden shoulder clasp
     const scarfGrad = ctx.createLinearGradient(-26, -34, 8, -44);
     scarfGrad.addColorStop(0, style.scarfShadow);
     scarfGrad.addColorStop(0.65, style.scarfMain);
     scarfGrad.addColorStop(1, style.scarfMain);
 
-    // Trailing ribbon tail behind shoulder
     ctx.strokeStyle = scarfGrad;
     ctx.lineWidth = 4.6;
     ctx.lineCap = 'round';
@@ -2400,13 +2857,11 @@ export class SkySceneRenderer {
     ctx.quadraticCurveTo(-15 - flutter * 0.55, -40, -25 - flutter * 1.15, -34 + flutter * 0.35);
     ctx.stroke();
 
-    // Cozy neck cowl collar
     ctx.fillStyle = style.scarfMain;
     ctx.beginPath();
     ctx.ellipse(1, -43.5, 9.8, 3.8, 0.04, 0, Math.PI * 2);
     ctx.fill();
 
-    // Golden diamond cape clasp
     ctx.fillStyle = style.accentColor;
     ctx.beginPath();
     ctx.moveTo(5.8, -45.6);
@@ -2416,7 +2871,6 @@ export class SkySceneRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // 5. Expressive porcelain-ivory Sky child mask & face
     const headY = -53.5;
     const headGrad = ctx.createRadialGradient(4.5, headY - 2, 1, 1, headY, 12.2);
     headGrad.addColorStop(0, '#fffaf0');
@@ -2427,13 +2881,11 @@ export class SkySceneRenderer {
     ctx.arc(1.2, headY, 10.6, 0, Math.PI * 2);
     ctx.fill();
 
-    // Gentle warm cheek blush amplified by warm candle bounce-light
     ctx.fillStyle = `rgba(248, 162, 128, ${0.26 + candleLit * 0.2})`;
     ctx.beginPath();
     ctx.ellipse(5.8, headY + 2.4, 2.8, 1.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Warm rim bounce highlight along the front curve of the mask when facing firelight
     if (candleLit > 0.1) {
       ctx.strokeStyle = `rgba(255, 226, 174, ${0.42 * candleLit})`;
       ctx.lineWidth = 1.25;
@@ -2442,14 +2894,12 @@ export class SkySceneRenderer {
       ctx.stroke();
     }
 
-    // Expressive glowing almond eyes with gentle periodic blink
     const blinkPhase = (ambientTime * 0.28 + phaseOffset) % 1;
     const eyeScaleY = blinkPhase > 0.96 ? 0.18 : 1;
     ctx.fillStyle = '#2d2538';
     ctx.beginPath();
     ctx.ellipse(6.8, headY + 0.2, 1.45, 2.35 * eyeScaleY, -0.06, 0, Math.PI * 2);
     ctx.fill();
-    // Tiny warm eye sparkle catchlight
     if (eyeScaleY > 0.5) {
       ctx.fillStyle = '#fff9ec';
       ctx.beginPath();
@@ -2457,9 +2907,7 @@ export class SkySceneRenderer {
       ctx.fill();
     }
 
-    // 6. Distinct Iconic Hairstyles & Festive Winter Accessories
     if (style.variant === 'quynh') {
-      // Quỳnh Ngô: soft swept Sky bob with playful side tuft & golden star hairpin
       ctx.fillStyle = style.hairColor;
       ctx.beginPath();
       ctx.arc(0, headY - 1.6, 11.4, Math.PI * 0.82, Math.PI * 2.02, false);
@@ -2469,14 +2917,12 @@ export class SkySceneRenderer {
       ctx.closePath();
       ctx.fill();
 
-      // Glossy hair rim sheen
       ctx.strokeStyle = style.hairHighlight;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.arc(0, headY - 2, 9.6, Math.PI * 1.15, Math.PI * 1.78, false);
       ctx.stroke();
 
-      // Cute fluffy festive winter earmuff perched neatly on side
       ctx.fillStyle = '#fff2da';
       ctx.beginPath();
       ctx.arc(-1.8, headY + 1.2, 4.1, 0, Math.PI * 2);
@@ -2486,10 +2932,16 @@ export class SkySceneRenderer {
       ctx.arc(-1.8, headY + 1.2, 2.2, 0, Math.PI * 2);
       ctx.fill();
 
-      // Tiny golden star hairpin crowning her bangs
       this.drawEightPointStar(ctx, 4.4, headY - 7.2, 3.3, '#ffe399', 8);
+
+      // Soft snow dusting resting on hair before candle melts it away
+      if (snowFrost > 0.02) {
+        ctx.fillStyle = `rgba(232, 242, 255, ${snowFrost * 0.88})`;
+        ctx.beginPath();
+        ctx.ellipse(-1.5, headY - 11.4, 7.2, 2.6, -0.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else {
-      // Friend: tousled short Sky hair with cozy fleece-trimmed winter hood/beanie
       ctx.fillStyle = style.hairColor;
       ctx.beginPath();
       ctx.arc(0.4, headY - 1.2, 11.2, Math.PI * 0.86, Math.PI * 1.98, false);
@@ -2498,7 +2950,6 @@ export class SkySceneRenderer {
       ctx.closePath();
       ctx.fill();
 
-      // Cozy twilight-blue knitted beanie with cream fur cuff & pom-pom
       ctx.fillStyle = '#4f6ea8';
       ctx.beginPath();
       ctx.arc(0, headY - 4.4, 10.6, Math.PI, Math.PI * 2, false);
@@ -2513,19 +2964,23 @@ export class SkySceneRenderer {
       ctx.arc(0, headY - 3.6, 10.8, Math.PI * 1.06, Math.PI * 1.96, false);
       ctx.stroke();
 
-      // Cute fluffy pom-pom tip swaying softly
       ctx.fillStyle = '#fff3de';
       ctx.beginPath();
       ctx.arc(-13.4 - flutter * 0.14, headY - 11, 3.2, 0, Math.PI * 2);
       ctx.fill();
+
+      if (snowFrost > 0.02) {
+        ctx.fillStyle = `rgba(232, 242, 255, ${snowFrost * 0.85})`;
+        ctx.beginPath();
+        ctx.ellipse(-3, headY - 14.2, 6.2, 2.2, -0.15, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
-    // 7. Outstretched hand holding the sculpted golden candle
     if (holdCandle) {
       const handX = 16.5;
       const handY = -36 + wave * 16;
 
-      // Cape-colored sleeve arm
       ctx.strokeStyle = style.capeMid;
       ctx.lineWidth = 4.6;
       ctx.lineCap = 'round';
@@ -2534,7 +2989,6 @@ export class SkySceneRenderer {
       ctx.lineTo(handX, handY);
       ctx.stroke();
 
-      // Tiny cuff & warm mitten hand
       ctx.fillStyle = style.capeTrim;
       ctx.beginPath();
       ctx.arc(handX - 1.5, handY, 2.8, 0, Math.PI * 2);

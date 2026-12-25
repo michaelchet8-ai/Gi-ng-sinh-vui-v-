@@ -20,6 +20,11 @@ function formatSeconds(sec: number): string {
   return `00:${s}`;
 }
 
+function easeOutFade(time: number, start: number, duration: number): number {
+  const linear = Math.min(1, Math.max(0, (time - start) / duration));
+  return 1 - Math.pow(1 - linear, 3);
+}
+
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<SkySceneRenderer | null>(null);
@@ -206,12 +211,12 @@ export default function App() {
     cueOpacity = Math.min(fadeIn, fadeOut);
   }
 
-  // Smooth fade for Act V Finale greeting integrated right into the canvas composition
-  const finaleOpacity =
-    phase === 'intro'
-      ? 0
-      : Math.min(1, Math.max(0, (displayTime - 24.4) / 1.45));
-  const showFinaleActions = phase === 'ended' || displayTime >= 28.4;
+  // Staggered cinematic reveal for Act V Finale greeting
+  const kickerOpacity = phase === 'intro' ? 0 : easeOutFade(displayTime, 24.4, 1.0);
+  const titleOpacity = phase === 'intro' ? 0 : easeOutFade(displayTime, 25.1, 1.15);
+  const messageOpacity = phase === 'intro' ? 0 : easeOutFade(displayTime, 26.2, 1.2);
+  const actionsOpacity = phase === 'intro' ? 0 : easeOutFade(displayTime, 28.0, 0.9);
+  const showFinaleActions = phase === 'ended' || displayTime >= 28.0;
 
   const progressPct = (displayTime / FILM_DURATION) * 100;
 
@@ -323,7 +328,7 @@ export default function App() {
       )}
 
       {/* Filmic Vietnamese Subtitles (Acts I - IV) */}
-      {phase !== 'intro' && activeCue && finaleOpacity < 0.05 && (
+      {phase !== 'intro' && activeCue && kickerOpacity < 0.05 && (
         <div
           className="pointer-events-none absolute inset-x-0 bottom-[88px] sm:bottom-[104px] z-20 flex flex-col items-center px-6 text-center"
           style={{
@@ -343,32 +348,53 @@ export default function App() {
       )}
 
       {/* Act V Finale Greeting resting calmly under the constellation tree & seated duo */}
-      {finaleOpacity > 0.01 && (
+      {kickerOpacity > 0.01 && (
         <div
           className="absolute inset-x-0 bottom-[76px] sm:bottom-[92px] z-20 flex flex-col items-center px-6 text-center"
           style={{
-            opacity: finaleOpacity,
-            transform: `translateY(${(1 - finaleOpacity) * 14}px)`,
             pointerEvents: showFinaleActions ? 'auto' : 'none',
           }}
         >
-          <p className="text-xs sm:text-[13px] tracking-[0.04em] text-[#f4cf8c]/90 mb-2 drop-shadow-[0_2px_10px_rgba(5,9,24,0.8)]">
+          <p
+            className="text-xs sm:text-[13px] tracking-[0.04em] text-[#f4cf8c]/90 mb-2 drop-shadow-[0_2px_10px_rgba(5,9,24,0.8)]"
+            style={{
+              opacity: kickerOpacity,
+              transform: `translateY(${(1 - kickerOpacity) * 10}px)`,
+            }}
+          >
             {FINALE_CONTENT.kicker}
           </p>
-          <h2 className="font-display text-[clamp(2.3rem,5.4vw,4rem)] font-semibold leading-[1.08] text-[#fff8ea] text-balance drop-shadow-[0_4px_24px_rgba(5,9,24,0.85)]">
+          <h2
+            className="font-display text-[clamp(2.3rem,5.4vw,4rem)] font-semibold leading-[1.08] text-[#fff8ea] text-balance drop-shadow-[0_4px_24px_rgba(5,9,24,0.85)]"
+            style={{
+              opacity: titleOpacity,
+              transform: `translateY(${(1 - titleOpacity) * 14}px)`,
+            }}
+          >
             {FINALE_CONTENT.title}
           </h2>
-          <p className="mt-3 text-sm sm:text-[15px] leading-[1.65] text-[#f2e8d7]/92 max-w-lg text-balance drop-shadow-[0_2px_14px_rgba(5,9,24,0.9)]">
+          <p
+            className="mt-3 text-sm sm:text-[15px] leading-[1.65] text-[#f2e8d7]/92 max-w-lg text-balance drop-shadow-[0_2px_14px_rgba(5,9,24,0.9)]"
+            style={{
+              opacity: messageOpacity,
+              transform: `translateY(${(1 - messageOpacity) * 12}px)`,
+            }}
+          >
             {FINALE_CONTENT.message}
           </p>
 
           <div
-            className="mt-5 flex flex-wrap items-center justify-center gap-3 transition-opacity duration-500"
-            style={{opacity: showFinaleActions ? 1 : 0}}
+            className="mt-5 flex flex-wrap items-center justify-center gap-3"
+            style={{
+              opacity: actionsOpacity,
+              transform: `translateY(${(1 - actionsOpacity) * 10}px)`,
+              pointerEvents: showFinaleActions ? 'auto' : 'none',
+            }}
           >
             <button
               type="button"
               onClick={() => setLetterOpen(true)}
+              disabled={!showFinaleActions}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#f5cb82] text-[#11172f] text-sm font-semibold hover:bg-[#fae0ad] transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-[0_8px_24px_rgba(245,203,130,0.25)]"
             >
               <BookOpen className="w-4 h-4" />
@@ -377,6 +403,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleReplay}
+              disabled={!showFinaleActions}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#0e1633]/65 backdrop-blur-sm border border-[#fff4dd]/22 text-[#fff5e2] text-sm font-medium hover:bg-[#1a254d]/75 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
