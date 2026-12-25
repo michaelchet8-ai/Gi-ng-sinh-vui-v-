@@ -224,9 +224,13 @@ export default function App() {
         aria-label="Hoạt hình thiệp Giáng Sinh Sky dành tặng Quỳnh Ngô"
       />
 
-      {/* Opening Curtain — Minimal, luminous, zero boxy cards */}
-      {phase === 'intro' && (
-        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center px-6 text-center bg-[#070d22]/45 backdrop-blur-[2px] transition-opacity duration-500">
+      {/* Opening Curtain — Smoothly fades away like opening a lantern-lit film */}
+      <div
+        className={`absolute inset-0 z-20 flex flex-col items-center justify-center px-6 text-center bg-[#070d22]/45 backdrop-blur-[2px] transition-opacity duration-700 ease-out ${
+          phase === 'intro' ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        }`}
+        aria-hidden={phase !== 'intro'}
+      >
           {/* Hand-drawn minimal Sky candle SVG emblem */}
           <div className="mb-7 flex flex-col items-center" aria-hidden="true">
             <svg
@@ -290,6 +294,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleOpenLetter}
+              disabled={phase !== 'intro'}
               className="px-9 py-3 rounded-full bg-[#f5cb82] text-[#11172f] text-sm sm:text-[15px] font-semibold tracking-wide hover:bg-[#fae0ad] active:scale-[0.98] transition-all duration-200 shadow-[0_8px_30px_rgba(245,203,130,0.28)] cursor-pointer whitespace-nowrap shrink-0"
             >
               {OPENING_CONTENT.cta}
@@ -298,8 +303,7 @@ export default function App() {
               {OPENING_CONTENT.hint}
             </p>
           </div>
-        </div>
-      )}
+      </div>
 
       {/* Subtle top-right audio toggle visible during playback */}
       {phase !== 'intro' && (
@@ -321,7 +325,7 @@ export default function App() {
       {/* Filmic Vietnamese Subtitles (Acts I - IV) */}
       {phase !== 'intro' && activeCue && finaleOpacity < 0.05 && (
         <div
-          className="pointer-events-none absolute inset-x-0 bottom-[88px] sm:bottom-[104px] z-20 flex flex-col items-center px-6 text-center transition-transform duration-300"
+          className="pointer-events-none absolute inset-x-0 bottom-[88px] sm:bottom-[104px] z-20 flex flex-col items-center px-6 text-center"
           style={{
             opacity: cueOpacity,
             transform: `translateY(${(1 - cueOpacity) * 10}px)`,

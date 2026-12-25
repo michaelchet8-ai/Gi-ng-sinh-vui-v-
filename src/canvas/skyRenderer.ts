@@ -315,6 +315,9 @@ export class SkySceneRenderer {
   private treeNodes: TreeNode[] = [];
   private shards: FloatingShard[] = [];
   private grainCanvas: HTMLCanvasElement | null = null;
+  private lastAmbientTime = 0;
+  private windOffset = 0;
+  private cloudOffset = 0;
 
   constructor() {
     const rand = mulberry32(20261224);
@@ -466,6 +469,8 @@ export class SkySceneRenderer {
     ambientTime: number
   ): void {
     const t = clamp(timelineTime, 0, FILM_DURATION);
+    const dt = Math.max(0, Math.min(0.08, ambientTime - this.lastAmbientTime));
+    this.lastAmbientTime = ambientTime;
     const palette = samplePalette(t);
     const isWarm = smoothRange(t, CANDLE_IGNITE_TIME - 0.1, CANDLE_IGNITE_TIME + 1.5);
     const flightFactor =
@@ -473,6 +478,10 @@ export class SkySceneRenderer {
     const treeReveal = smoothRange(t, 18.2, 23.0);
     const auroraReveal = smoothRange(t, 17.6, 20.6);
     const finaleFactor = smoothRange(t, 24.0, 26.2);
+
+    // Smoothly integrate horizontal wind & cloud scroll so nothing snaps backwards on landing
+    this.windOffset += dt * (0.004 + flightFactor * 0.085);
+    this.cloudOffset += dt * (0.0045 + flightFactor * 0.042);
 
     ctx.save();
 
@@ -505,8 +514,9 @@ export class SkySceneRenderer {
       ctx.fillRect(0, 0, width, height);
     }
 
-    // 2. Twinkling Starfield
-    this.drawStars(ctx, width, height, ambientTime, flightFactor, isWarm);
+    // 2. Twinkling Starfield + subtle shooting stars
+    this.drawStars(ctx, width, height, ambientTime, isWarm);
+    this.drawShootingStars(ctx, width, height, t, ambientTime);
 
     // 3. Soft Glowing Crescent Moon with delicate companion star
     this.drawMoon(ctx, width, height, ambientTime, flightFactor, finaleFactor);
@@ -528,13 +538,15 @@ export class SkySceneRenderer {
       this.drawLanterns(ctx, width, height, t, ambientTime, lanternVisibility);
     }
 
-    // 7. Constellation Christmas Tree (Acts IV & V)
+    // 7. Distant Misty Alpine Horizon for cinematic depth
+    this.drawDistantMountains(ctx, width, height, palette, flightFactor, finaleFactor);
+
+    // 8. Constellation Christmas Tree (Acts IV & V)
     if (treeReveal > 0.01) {
       this.drawConstellationTree(ctx, width, height, t, ambientTime, treeReveal, finaleFactor);
     }
 
-    // 8. Back cloud layer
-    const cloudScroll = flightFactor * (t - 11.5) * 0.045;
+    // 9. Back cloud layer (using continuous scroll offset — zero rewind snap!)
     const cloudBaseY =
       height * (0.79 - flightFactor * 0.06 + finaleFactor * 0.02);
     this.drawCloudLayer(
@@ -543,66 +555,65 @@ export class SkySceneRenderer {
       height,
       this.cloudBack,
       cloudBaseY - height * 0.065,
-      cloudScroll * 0.4 + ambientTime * 0.004,
+      this.cloudOffset * 0.55,
       lerpRGB(palette.cloudTop, palette.mid, 0.25),
       lerpRGB(palette.cloudBase, palette.zenith, 0.25),
       0.72
     );
 
-    // 9. Act I–II Floating Shrine Island & Characters
+    // 10. Act I–II Floating Shrine Island & Characters
     const shrineVisibility = 1 - smoothRange(t, 11.6, 13.6);
+    const act1Scale = clamp(width / 1020, 0.78, 1.16);
+    const hover = Math.sin(ambientTime * 0.9) * 5;
+    const shrineTopY = height * 0.59 + hover;
     if (shrineVisibility > 0.01) {
       const shrineDrop = smoothRange(t, 11.6, 13.6) * height * 0.42;
-      const hover = Math.sin(ambientTime * 0.9) * 5;
-      const shrineCenterX = width * 0.5;
-      const shrineTopY = height * 0.59 + hover + shrineDrop;
       ctx.save();
       ctx.globalAlpha = shrineVisibility;
-      this.drawShrineIsland(ctx, shrineCenterX, shrineTopY, width, isWarm, ambientTime);
-      this.drawAct1And2Characters(ctx, shrineCenterX, shrineTopY, width, t, ambientTime);
+      this.drawShrineIsland(ctx, width * 0.5, shrineTopY + shrineDrop, width, isWarm, ambientTime);
+      this.drawAct1And2Characters(ctx, width * 0.5, shrineTopY + shrineDrop, width, t, ambientTime);
       ctx.restore();
     }
 
-    // 10. Candle Ignition Shockwave, Sparks & Butterflies
+    // 11. Candle Ignition Shockwave, Sparks & Butterflies — locked to exact flame-kiss pixel!
     if (t >= CANDLE_IGNITE_TIME - 0.05) {
       const igniteX = width * 0.5;
-      const igniteY =
-        height * 0.59 - Math.min(width, height) * 0.068 + Math.sin(ambientTime * 0.9) * 5;
+      const igniteY = shrineTopY - 52 * act1Scale;
       this.drawIgnitionBurst(ctx, igniteX, igniteY, width, height, t - CANDLE_IGNITE_TIME);
     }
 
-    // 11. Act III Soaring Hand-in-Hand Flight across the Cloud Sea
+    // 12. Act III Soaring Hand-in-Hand Flight across the Cloud Sea
     if (flightFactor > 0.01) {
       this.drawAct3Flight(ctx, width, height, t, ambientTime, flightFactor);
     }
 
-    // 12. Middle cloud layer
+    // 13. Middle cloud layer
     this.drawCloudLayer(
       ctx,
       width,
       height,
       this.cloudMid,
       cloudBaseY + height * 0.015,
-      cloudScroll * 0.8 + ambientTime * 0.007,
+      this.cloudOffset * 0.95,
       palette.cloudTop,
       palette.cloudBase,
       0.86
     );
 
-    // 13. Acts IV–V Snowy Ridge & Peaceful Cozy Seated Duo
+    // 14. Acts IV–V Snowy Ridge & Peaceful Cozy Seated Duo
     const ridgeReveal = smoothRange(t, 18.8, 22.0);
     if (ridgeReveal > 0.01) {
       this.drawFinaleRidgeAndDuo(ctx, width, height, t, ambientTime, ridgeReveal, finaleFactor);
     }
 
-    // 14. Foreground drifting cloud wisps
+    // 15. Foreground drifting cloud wisps
     this.drawCloudLayer(
       ctx,
       width,
       height,
       this.cloudFront,
       height * (0.94 + finaleFactor * 0.045),
-      cloudScroll * 1.2 + ambientTime * 0.01,
+      this.cloudOffset * 1.4,
       lerpRGB(palette.cloudTop, palette.cloudBase, 0.25),
       palette.cloudBase,
       0.56 * (1 - finaleFactor * 0.35)
@@ -661,12 +672,11 @@ export class SkySceneRenderer {
     width: number,
     height: number,
     ambientTime: number,
-    flightFactor: number,
     isWarm: number
   ): void {
-    const parallaxX = flightFactor * (ambientTime * 6);
+    const parallaxPx = this.windOffset * width * 0.22;
     for (const s of this.stars) {
-      let sx = (s.x * width - parallaxX * (0.2 + s.size * 0.15)) % width;
+      let sx = (s.x * width - parallaxPx * (0.2 + s.size * 0.14)) % width;
       if (sx < 0) sx += width;
       const sy = s.y * height;
       const twinkle = 0.55 + 0.45 * Math.sin(ambientTime * s.speed + s.phase);
@@ -696,6 +706,105 @@ export class SkySceneRenderer {
         ctx.stroke();
       }
     }
+  }
+
+  private drawShootingStars(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    t: number,
+    ambientTime: number
+  ): void {
+    const drawMeteor = (u: number, sx: number, sy: number, ex: number, ey: number, lenFrac: number) => {
+      if (u <= 0 || u >= 1) return;
+      const headX = lerp(sx, ex, u);
+      const headY = lerp(sy, ey, u);
+      const tailU = Math.max(0, u - lenFrac);
+      const tailX = lerp(sx, ex, tailU);
+      const tailY = lerp(sy, ey, tailU);
+      const fade = Math.sin(u * Math.PI);
+
+      const grad = ctx.createLinearGradient(tailX, tailY, headX, headY);
+      grad.addColorStop(0, 'rgba(255, 238, 198, 0)');
+      grad.addColorStop(0.7, `rgba(255, 232, 184, ${0.42 * fade})`);
+      grad.addColorStop(1, `rgba(255, 252, 240, ${0.95 * fade})`);
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 2.1;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(tailX, tailY);
+      ctx.lineTo(headX, headY);
+      ctx.stroke();
+
+      this.drawEightPointStar(ctx, headX, headY, 3.8 * fade, `rgba(255, 250, 236, ${fade})`, 14);
+    };
+
+    // Opening Act I wish meteor right before the friend descends
+    if (t >= 1.1 && t <= 2.35) {
+      drawMeteor((t - 1.1) / 1.25, width * 0.16, height * 0.12, width * 0.56, height * 0.30, 0.24);
+    }
+
+    // Gentle repeating wish meteor during the calm living finale loop
+    if (t >= 25.0) {
+      const cycle = ((ambientTime - 2.0) % 9.5 + 9.5) % 9.5;
+      if (cycle < 1.35) {
+        drawMeteor(cycle / 1.35, width * 0.22, height * 0.08, width * 0.62, height * 0.25, 0.22);
+      }
+    }
+  }
+
+  private drawDistantMountains(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    palette: Omit<PaletteStop, 't'>,
+    flightFactor: number,
+    finaleFactor: number
+  ): void {
+    ctx.save();
+    const baseY = height * (0.76 - flightFactor * 0.05 + finaleFactor * 0.01);
+    const farColor = lerpRGB(palette.mid, palette.zenith, 0.35);
+    const nearColor = lerpRGB(palette.cloudBase, palette.mid, 0.32);
+    const rim = lerpRGB(palette.cloudTop, [255, 234, 206], 0.35);
+
+    const drawRange = (amp: number, shift: number, color: RGB, alpha: number, withRim: boolean) => {
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = rgbStr(color);
+      ctx.beginPath();
+      ctx.moveTo(-20, height + 20);
+      const steps = 16;
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        const x = u * (width + 40) - 20;
+        const h =
+          Math.sin(u * Math.PI * 3.2 + shift) * amp +
+          Math.cos(u * Math.PI * 6.5 + shift * 1.7) * (amp * 0.38);
+        ctx.lineTo(x, baseY - Math.abs(h) - 8);
+      }
+      ctx.lineTo(width + 20, height + 20);
+      ctx.closePath();
+      ctx.fill();
+
+      if (withRim) {
+        ctx.strokeStyle = rgbStr(rim, 0.16);
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps;
+          const x = u * (width + 40) - 20;
+          const h =
+            Math.sin(u * Math.PI * 3.2 + shift) * amp +
+            Math.cos(u * Math.PI * 6.5 + shift * 1.7) * (amp * 0.38);
+          if (i === 0) ctx.moveTo(x, baseY - Math.abs(h) - 8);
+          else ctx.lineTo(x, baseY - Math.abs(h) - 8);
+        }
+        ctx.stroke();
+      }
+    };
+
+    drawRange(height * 0.1, 0.6 + this.cloudOffset * 0.14, farColor, 0.42, false);
+    drawRange(height * 0.068, 2.3 + this.cloudOffset * 0.25, nearColor, 0.48, true);
+    ctx.restore();
   }
 
   private drawMoon(
@@ -1230,10 +1339,13 @@ export class SkySceneRenderer {
     grad.addColorStop(0, rgbStr(topColor));
     grad.addColorStop(0.45, rgbStr(lerpRGB(topColor, baseColor, 0.55)));
     grad.addColorStop(1, rgbStr(baseColor));
+
+    // Solid bottom cloud floor so zero gaps ever appear between wrapped lobes
     ctx.fillStyle = grad;
+    ctx.fillRect(-40, baseY, width + 80, height - baseY + 40);
 
-    ctx.beginPath();
-    ctx.moveTo(-40, height + 20);
+    // Draw each wrapped billow as an independent closed dome (eliminates diagonal wrap seams!)
+    const rimStroke = rgbStr(lerpRGB(topColor, [255, 240, 214], 0.52), 0.34);
     for (const lobe of lobes) {
       let lx = (lobe.xRatio - scrollOffset) % 1.24;
       if (lx < -0.14) lx += 1.24;
@@ -1241,24 +1353,19 @@ export class SkySceneRenderer {
       const cy = baseY + lobe.yOffset;
       const rx = lobe.radiusX * width;
       const ry = lobe.radiusY * height;
-      ctx.ellipse(cx, cy, rx, ry, 0, Math.PI, 0, false);
-    }
-    ctx.lineTo(width + 40, height + 20);
-    ctx.closePath();
-    ctx.fill();
 
-    // Soft bright top-rim painterly arcs
-    ctx.strokeStyle = rgbStr(lerpRGB(topColor, [255, 240, 214], 0.48), 0.36);
-    ctx.lineWidth = 1.6;
-    for (const lobe of lobes) {
-      let lx = (lobe.xRatio - scrollOffset) % 1.24;
-      if (lx < -0.14) lx += 1.24;
-      const cx = lx * width;
-      const cy = baseY + lobe.yOffset;
-      const rx = lobe.radiusX * width;
-      const ry = lobe.radiusY * height;
+      ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.ellipse(cx, cy, rx * 0.94, ry * 0.96, 0, Math.PI * 1.15, Math.PI * 1.85, false);
+      ctx.ellipse(cx, cy, rx, ry, 0, Math.PI, 0, false);
+      ctx.lineTo(cx + rx, height + 20);
+      ctx.lineTo(cx - rx, height + 20);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = rimStroke;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx * 0.94, ry * 0.95, 0, Math.PI * 1.15, Math.PI * 1.85, false);
       ctx.stroke();
     }
 
@@ -1582,13 +1689,14 @@ export class SkySceneRenderer {
     const lit = smoothRange(t, CANDLE_IGNITE_TIME - 0.05, CANDLE_IGNITE_TIME + 0.35);
 
     const approach = smoothRange(t, 4.3, 5.65);
-    const charAX = centerX - lerp(62, 30, approach) * scale;
+    // Step right in so both candle flames literally kiss at t=5.75s!
+    const charAX = centerX - lerp(62, 22, approach) * scale;
     const charAY = groundY;
     const tiltA = smoothRange(t, 5.2, 5.75) * (1 - smoothRange(t, 6.4, 7.6)) * 0.14;
 
     const glide = easeOutCubic(clamp((t - 2.3) / 2.4));
     const hasGlided = t >= 2.3;
-    const charBX = centerX + lerp(225, 62, glide) * scale - approach * 32 * scale;
+    const charBX = centerX + lerp(225, 62, glide) * scale - approach * 40 * scale;
     const charBY =
       groundY - (1 - glide) * 215 * scale - Math.sin(glide * Math.PI) * 32 * scale;
     const tiltB = -smoothRange(t, 5.2, 5.75) * (1 - smoothRange(t, 6.4, 7.6)) * 0.14;
@@ -1596,13 +1704,13 @@ export class SkySceneRenderer {
 
     // Warm ground bounce-light pool radiating outward when candles meet
     if (lit > 0.01) {
-      const pool = ctx.createRadialGradient(centerX, groundY + 2, 4, centerX, groundY + 2, 170 * scale);
-      pool.addColorStop(0, `rgba(255, 208, 134, ${0.46 * lit})`);
-      pool.addColorStop(0.55, `rgba(255, 168, 124, ${0.16 * lit})`);
+      const pool = ctx.createRadialGradient(centerX, groundY + 2, 4, centerX, groundY + 2, 175 * scale);
+      pool.addColorStop(0, `rgba(255, 208, 134, ${0.48 * lit})`);
+      pool.addColorStop(0.55, `rgba(255, 168, 124, ${0.18 * lit})`);
       pool.addColorStop(1, 'rgba(255, 168, 124, 0)');
       ctx.fillStyle = pool;
       ctx.beginPath();
-      ctx.ellipse(centerX, groundY + 2, 170 * scale, 30 * scale, 0, 0, Math.PI * 2);
+      ctx.ellipse(centerX, groundY + 2, 175 * scale, 30 * scale, 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -1621,6 +1729,24 @@ export class SkySceneRenderer {
       pose: 'stand',
       wave: smoothRange(t, 7.2, 9.5) * Math.sin(ambientTime * 3.8) * 0.12,
     });
+
+    // Subtle cold winter breath puff before the warm candle ignites
+    if (t < CANDLE_IGNITE_TIME) {
+      const bp = (ambientTime * 0.48) % 1;
+      const bAlpha = Math.sin(bp * Math.PI) * 0.34 * (1 - smoothRange(t, 5.4, 5.8));
+      if (bAlpha > 0.01) {
+        ctx.fillStyle = `rgba(232, 242, 255, ${bAlpha})`;
+        ctx.beginPath();
+        ctx.arc(
+          charAX + (12 + bp * 15) * scale,
+          charAY - (53 + bp * 10) * scale,
+          (2.2 + bp * 4.2) * scale,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+      }
+    }
 
     // Character B: Friend
     if (hasGlided) {
@@ -1643,15 +1769,25 @@ export class SkySceneRenderer {
       ctx.restore();
     }
 
-    // Gentle glowing heart-light spark rising between them in Act II
-    const bondAlpha = smoothRange(t, 6.8, 8.2) * (1 - smoothRange(t, 11.2, 12.2));
+    // Gentle rising warm light embers & friendship star motes in Act II
+    const bondAlpha = smoothRange(t, 6.6, 8.2) * (1 - smoothRange(t, 11.2, 12.2));
     if (bondAlpha > 0.01) {
-      const rise = (ambientTime * 0.55) % 1;
-      const hy = groundY - (78 + rise * 40) * scale;
-      ctx.save();
-      ctx.globalAlpha = bondAlpha * Math.sin(rise * Math.PI);
-      this.drawEightPointStar(ctx, centerX, hy, 5.8 * scale, '#ffe8ba', 20 * scale);
-      ctx.restore();
+      for (let i = 0; i < 4; i++) {
+        const rise = (ambientTime * (0.42 + i * 0.08) + i * 0.27) % 1;
+        const hx = centerX + Math.sin(ambientTime * 1.8 + i * 2.1) * (14 + i * 6) * scale;
+        const hy = groundY - (56 + rise * 68) * scale;
+        ctx.save();
+        ctx.globalAlpha = bondAlpha * Math.sin(rise * Math.PI);
+        if (i === 0) {
+          this.drawEightPointStar(ctx, hx, hy, 5.8 * scale, '#ffe8ba', 20 * scale);
+        } else {
+          ctx.fillStyle = '#ffe5ac';
+          ctx.beginPath();
+          ctx.arc(hx, hy, (2.2 - i * 0.3) * scale, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
     }
   }
 
@@ -1764,17 +1900,20 @@ export class SkySceneRenderer {
     ctx.save();
     ctx.globalAlpha = flightFactor;
 
-    // Luminous layered slipstream ribbons trailing gracefully behind both capes
+    const [hx, hy] = pathAt(p);
+    const tailStart = Math.max(0, p - 0.36);
+    const [tx0, ty0] = pathAt(tailStart);
+
+    // Dynamic tail-to-head gradient so the light ribbons always glow right from start!
     const drawRibbon = (offsetY: number, color: string, widthPx: number) => {
-      const grad = ctx.createLinearGradient(width * 0.1, 0, width * 0.85, 0);
+      const grad = ctx.createLinearGradient(tx0, ty0, hx, hy);
       grad.addColorStop(0, 'rgba(255,220,160,0)');
-      grad.addColorStop(0.5, color);
+      grad.addColorStop(0.65, color);
       grad.addColorStop(1, color);
       ctx.strokeStyle = grad;
       ctx.lineWidth = widthPx;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      const tailStart = Math.max(0, p - 0.36);
       const samples = 28;
       for (let i = 0; i <= samples; i++) {
         const u = lerp(tailStart, p, i / samples);
@@ -1786,51 +1925,40 @@ export class SkySceneRenderer {
       ctx.stroke();
     };
 
-    drawRibbon(-9, 'rgba(255, 206, 138, 0.72)', 3.8);
-    drawRibbon(9, 'rgba(182, 214, 255, 0.62)', 3.2);
-    drawRibbon(0, 'rgba(255, 244, 212, 0.45)', 1.6);
+    drawRibbon(-9, 'rgba(255, 206, 138, 0.74)', 3.8);
+    drawRibbon(9, 'rgba(182, 214, 255, 0.64)', 3.2);
+    drawRibbon(0, 'rgba(255, 244, 212, 0.48)', 1.7);
 
-    const [hx, hy] = pathAt(p);
-    const aura = ctx.createRadialGradient(hx, hy - 14, 6, hx, hy - 14, 108 * scale);
-    aura.addColorStop(0, 'rgba(255, 224, 166, 0.32)');
+    const aura = ctx.createRadialGradient(hx, hy - 14, 6, hx, hy - 14, 112 * scale);
+    aura.addColorStop(0, 'rgba(255, 224, 166, 0.34)');
     aura.addColorStop(1, 'rgba(255, 224, 166, 0)');
     ctx.fillStyle = aura;
     ctx.beginPath();
-    ctx.arc(hx, hy - 14, 108 * scale, 0, Math.PI * 2);
+    ctx.arc(hx, hy - 14, 112 * scale, 0, Math.PI * 2);
     ctx.fill();
 
     // Sparkling wing-dust trailing directly from cape tips
-    for (let i = 0; i < 6; i++) {
-      const u = Math.max(0, p - i * 0.032 - (ambientTime * 0.015) % 0.02);
+    for (let i = 0; i < 8; i++) {
+      const u = Math.max(0, p - i * 0.028 - (ambientTime * 0.015) % 0.02);
       const [sx, sy] = pathAt(u);
-      const alpha = (1 - i / 6) * 0.85;
+      const alpha = (1 - i / 8) * 0.88;
       ctx.fillStyle = `rgba(255, 240, 198, ${alpha})`;
       ctx.beginPath();
-      ctx.arc(sx - 18 * scale, sy + Math.sin(i * 2.1 + ambientTime * 6) * 10, (2.4 - i * 0.25) * scale, 0, Math.PI * 2);
+      ctx.arc(sx - 20 * scale, sy + Math.sin(i * 2.1 + ambientTime * 6) * 11, (2.6 - i * 0.22) * scale, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Glowing clasped-hand friendship thread with tiny golden orb
-    const handMidX = hx + 4 * scale;
-    const handMidY = hy - 16 * scale;
-    ctx.strokeStyle = 'rgba(255, 240, 200, 0.9)';
-    ctx.lineWidth = 2.2 * scale;
-    ctx.beginPath();
-    ctx.moveTo(hx - 14 * scale, hy - 20 * scale);
-    ctx.lineTo(hx + 24 * scale, hy - 13 * scale);
-    ctx.stroke();
-    this.drawEightPointStar(ctx, handMidX, handMidY, 4.2 * scale, '#fff6de', 14 * scale);
-
     // Trailing friend (blue-lavender cape)
+    const bob = Math.sin(ambientTime * 2.8) * 3.5;
     this.drawSkyChild(ctx, {
-      x: hx - 30 * scale,
-      y: hy + 8 * scale,
+      x: hx - 32 * scale,
+      y: hy + 10 * scale + bob,
       scale: scale * 0.96,
       facing: 1,
       style: FRIEND_STYLE,
       ambientTime,
       phaseOffset: 0.7,
-      tilt: 0.48,
+      tilt: 0.46,
       candleLit: 0,
       holdCandle: false,
       pose: 'fly',
@@ -1840,18 +1968,43 @@ export class SkySceneRenderer {
     // Leading friend (Quỳnh Ngô — amber-coral cape)
     this.drawSkyChild(ctx, {
       x: hx + 28 * scale,
-      y: hy - 2 * scale,
+      y: hy - 2 * scale - bob * 0.6,
       scale: scale * 0.98,
       facing: 1,
       style: QUYNH_STYLE,
       ambientTime,
       phaseOffset: 0,
-      tilt: 0.44,
+      tilt: 0.42,
       candleLit: 0.45,
       holdCandle: false,
       pose: 'fly',
       wave: 0,
     });
+
+    // Draw reaching arms & glowing clasped-hand friendship star orb cleanly BETWEEN both shoulders
+    const backHandX = hx - 22 * scale;
+    const backHandY = hy - 26 * scale + bob;
+    const frontHandX = hx + 16 * scale;
+    const frontHandY = hy - 34 * scale - bob * 0.6;
+    const handMidX = (backHandX + frontHandX) * 0.5;
+    const handMidY = (backHandY + frontHandY) * 0.5;
+
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = FRIEND_STYLE.capeMid;
+    ctx.lineWidth = 4.2 * scale;
+    ctx.beginPath();
+    ctx.moveTo(backHandX - 6 * scale, backHandY + 4 * scale);
+    ctx.lineTo(handMidX, handMidY);
+    ctx.stroke();
+
+    ctx.strokeStyle = QUYNH_STYLE.capeMid;
+    ctx.lineWidth = 4.2 * scale;
+    ctx.beginPath();
+    ctx.moveTo(frontHandX + 5 * scale, frontHandY + 6 * scale);
+    ctx.lineTo(handMidX, handMidY);
+    ctx.stroke();
+
+    this.drawEightPointStar(ctx, handMidX, handMidY, 4.6 * scale, '#fff9e6', 18 * scale);
 
     ctx.restore();
   }
@@ -1917,20 +2070,38 @@ export class SkySceneRenderer {
     // Detailed cozy sculpted Sky campfire lantern/candle nestled between them
     this.drawSculptedCandle(ctx, duoCenterX, duoY - 1, scale * 1.15, 1, ambientTime, 0.5, true);
 
-    // Small neatly wrapped festive ribboned gift box beside the lantern
-    const gx = duoCenterX + 12 * scale;
-    const gy = duoY - 1;
+    // Small neatly wrapped festive gift box with twin satin ribbon bow beside the lantern
+    const gx = duoCenterX + 15 * scale;
+    const gy = duoY - 0.5;
     ctx.fillStyle = '#c45b58';
     ctx.beginPath();
-    ctx.roundRect(gx - 5.5 * scale, gy - 8.5 * scale, 11 * scale, 8.5 * scale, 1.5 * scale);
+    ctx.roundRect(gx - 5.8 * scale, gy - 9 * scale, 11.6 * scale, 9 * scale, 1.5 * scale);
     ctx.fill();
     ctx.fillStyle = '#f8d894';
-    ctx.fillRect(gx - 1.1 * scale, gy - 8.5 * scale, 2.2 * scale, 8.5 * scale);
-    ctx.fillRect(gx - 5.5 * scale, gy - 5 * scale, 11 * scale, 2 * scale);
+    ctx.fillRect(gx - 1.15 * scale, gy - 9 * scale, 2.3 * scale, 9 * scale);
+    ctx.fillRect(gx - 5.8 * scale, gy - 5.2 * scale, 11.6 * scale, 2 * scale);
+    // Satin bow loops
+    ctx.strokeStyle = '#ffe3a3';
+    ctx.lineWidth = 1.4 * scale;
+    ctx.beginPath();
+    ctx.ellipse(gx - 2.6 * scale, gy - 10.6 * scale, 2.8 * scale, 1.6 * scale, -0.45, 0, Math.PI * 2);
+    ctx.ellipse(gx + 2.6 * scale, gy - 10.6 * scale, 2.8 * scale, 1.6 * scale, 0.45, 0, Math.PI * 2);
+    ctx.stroke();
 
-    // Character A (Quỳnh Ngô) seated peacefully leaning subtly inward
+    // Soft rising ember motes floating up into the constellation tree above the duo
+    for (let i = 0; i < 5; i++) {
+      const rise = (ambientTime * (0.28 + i * 0.05) + i * 0.21) % 1;
+      const ex = duoCenterX + Math.sin(ambientTime * 1.4 + i * 1.7) * (12 + i * 5) * scale;
+      const ey = duoY - (18 + rise * 78) * scale;
+      ctx.fillStyle = `rgba(255, 224, 158, ${Math.sin(rise * Math.PI) * 0.7})`;
+      ctx.beginPath();
+      ctx.arc(ex, ey, (1.9 - rise * 0.9) * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Symmetrical cozy seated duo leaning warmly toward the candle flame
     this.drawSkyChild(ctx, {
-      x: duoCenterX - 28 * scale,
+      x: duoCenterX - 31 * scale,
       y: duoY,
       scale: scale * 0.92,
       facing: 1,
@@ -1938,15 +2109,14 @@ export class SkySceneRenderer {
       ambientTime,
       phaseOffset: 0.3,
       tilt: 0.06,
-      candleLit: 0,
+      candleLit: 0.75,
       holdCandle: false,
       pose: 'sit',
       wave: smoothRange(t, 24.8, 26.8) * Math.sin(ambientTime * 2.2) * 0.08,
     });
 
-    // Character B (Friend) seated peacefully across the candle
     this.drawSkyChild(ctx, {
-      x: duoCenterX + 34 * scale,
+      x: duoCenterX + 33 * scale,
       y: duoY,
       scale: scale * 0.92,
       facing: -1,
@@ -1954,7 +2124,7 @@ export class SkySceneRenderer {
       ambientTime,
       phaseOffset: 1.8,
       tilt: -0.06,
-      candleLit: 0,
+      candleLit: 0.75,
       holdCandle: false,
       pose: 'sit',
       wave: 0,
@@ -2084,17 +2254,17 @@ export class SkySceneRenderer {
 
     ctx.save();
     ctx.translate(x, y);
-    ctx.rotate(tilt);
-    ctx.scale(facing * scale, scale);
 
-    // Grounded soft contact shadow on the snow so characters never float
+    // Grounded flat contact shadow BEFORE torso tilt so it sits flush on the snow
     if (!flying) {
-      ctx.fillStyle = 'rgba(18, 22, 48, 0.34)';
+      ctx.fillStyle = 'rgba(18, 22, 48, 0.36)';
       ctx.beginPath();
-      ctx.ellipse(0, 1, sitting ? 18 : 14, 4, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 1.5, (sitting ? 18 : 14) * scale, 3.8 * scale, 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
+    ctx.rotate(tilt);
+    ctx.scale(facing * scale, scale);
     ctx.translate(0, bodyShiftY);
 
     // 1. Articulated tunic legs & rounded winter boots
@@ -2257,11 +2427,20 @@ export class SkySceneRenderer {
     ctx.arc(1.2, headY, 10.6, 0, Math.PI * 2);
     ctx.fill();
 
-    // Gentle warm cheek blush
-    ctx.fillStyle = 'rgba(244, 152, 126, 0.28)';
+    // Gentle warm cheek blush amplified by warm candle bounce-light
+    ctx.fillStyle = `rgba(248, 162, 128, ${0.26 + candleLit * 0.2})`;
     ctx.beginPath();
-    ctx.ellipse(5.8, headY + 2.4, 2.7, 1.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(5.8, headY + 2.4, 2.8, 1.5, 0, 0, Math.PI * 2);
     ctx.fill();
+
+    // Warm rim bounce highlight along the front curve of the mask when facing firelight
+    if (candleLit > 0.1) {
+      ctx.strokeStyle = `rgba(255, 226, 174, ${0.42 * candleLit})`;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.arc(1.2, headY, 10.2, -0.45 * Math.PI, 0.38 * Math.PI, false);
+      ctx.stroke();
+    }
 
     // Expressive glowing almond eyes with gentle periodic blink
     const blinkPhase = (ambientTime * 0.28 + phaseOffset) % 1;
@@ -2375,12 +2554,12 @@ export class SkySceneRenderer {
     isWarm: number,
     flightFactor: number
   ): void {
-    const speedBoost = 1 + flightFactor * 0.9;
+    const speedBoost = 1 + flightFactor * 0.7;
     for (const f of this.snowflakes) {
       const fx =
         ((f.x +
           Math.sin(ambientTime * 0.55 + f.phase) * f.drift -
-          flightFactor * ambientTime * 0.08 * f.depth) %
+          this.windOffset * 1.15 * f.depth) %
           1) *
         width;
       const x = fx < 0 ? fx + width : fx;
